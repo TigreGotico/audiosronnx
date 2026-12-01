@@ -146,7 +146,7 @@ load_denoise("dpdfnet", attn_limit_db=12)        # keep a natural noise floor
 in. Aggressive gating can sound unnatural on speech pauses; a finite value such as 12
 leaves a residual floor.
 
-The adapter reproduces the upstream reference implementation to max abs err **1.7e-8**.
+The adapter is checked against the upstream reference implementation.
 
 ## mossformer2
 
@@ -161,10 +161,9 @@ load_denoise("mossformer2", dither=1.0)   # match upstream's stochastic front-en
 ```
 
 `dither` defaults to `0` so the engine is deterministic. Upstream uses `1.0`, which moves
-the output by roughly 1e-5.
+the output by a small random amount.
 
-At 229 MB it is the heaviest denoiser here. Matches the upstream pipeline to correlation
-0.99999999.
+At 229 MB it is the heaviest denoiser here. It is checked against the upstream pipeline.
 
 ## frcrn
 
@@ -175,7 +174,7 @@ DNS Challenge.
 
 Unlike the others it is not a streaming graph: its `ConvSTFT`/`ConviSTFT` are
 Fourier-kernel convolutions, so the whole model is a single waveform-to-waveform graph.
-Matches the upstream pipeline to correlation 0.99999994.
+It is checked against the upstream pipeline.
 
 ## mpsenet
 
@@ -242,8 +241,7 @@ SNR against a clean reference is the wrong yardstick for it, so the board scores
 compound-degradation table above.
 
 At 415 MB across two graphs it is the heaviest engine in the library, and it works over a
-fixed 5 s window that the adapter slides. Verified against upstream on real speech at
-correlation 0.99999996.
+fixed 5 s window that the adapter slides. It is checked against upstream on real speech.
 
 ## unipase
 
@@ -259,25 +257,20 @@ so SNR against a clean reference is the wrong yardstick for it. It works over a 
 exactly as upstream's `inference_long.py`.
 
 At 1.7 GB (a single fp32 graph for the WavLM encoder + adapter, plus a 455 MB vocoder) it is
-the largest engine here. Verified against the upstream torch pipeline on real speech at
-correlation **0.99999988**.
+the largest engine here. It is checked against the upstream torch pipeline on real speech.
 
 ```python
 sr = load_sr("unipase")                    # fp32, 1.7 GB + 455 MB
-sr = load_sr("unipase", precision="fp16")  # ~45% smaller download, corr 0.99993 vs fp32
+sr = load_sr("unipase", precision="fp16")  # ~45% smaller download
 ```
 
-A near-lossless **fp16** variant (`precision="fp16"`) cuts the download ~45% (2.18 GB →
-1.19 GB) at end-to-end correlation **0.99993** vs fp32, keeping the conv front-end and every
+An **fp16** variant (`precision="fp16"`) cuts the download ~45% (2.18 GB →
+1.19 GB), keeping the conv front-end and every
 LayerNorm in fp32 and casting only the heavy weight MatMuls. It is a smaller download, **not**
-faster on CPU — onnxruntime has no native fp16 kernels and up-casts at runtime (~15% slower
-here). **int8 is not offered.** A per-layer sensitivity sweep
-(`conversion/export_unipase.py --sweep`) confirms the 24-layer WavLM-Large loses too much to
-dynamic quantization: quantizing all FFN + projection weights drops end-to-end correlation to
-~0.86 (the naive whole-graph value is ~0.85, near-identical), and even a single quantized
-layer falls below 0.999. The widest int8 set that holds ≥0.999 — the q/k/v projections of six
-middle layers — barely shrinks the graph (1721 → 1646 MB) with no speed-up, so no int8 encoder
-is published. This is the same depth-driven degradation that makes `callenhancer` default to
+faster on CPU, because onnxruntime has no native fp16 kernels and up-casts at runtime.
+**int8 is not offered.** A per-layer sensitivity sweep
+(`conversion/export_unipase.py --sweep`) shows that the 24-layer WavLM-Large loses too much
+to dynamic quantization, so no int8 encoder is published. This is the same depth-driven degradation that makes `callenhancer` default to
 fp32.
 
 Upstream's optional packet-loss concealment (PLC) and 48 kHz PostNet bandwidth extension
@@ -301,8 +294,8 @@ model, not audio processed with it. Every other denoiser here is MIT or Apache-2
 choose this one deliberately.
 
 Demucs bakes its padding arithmetic into the trace, so the graphs take a fixed **10 s
-window** and the adapter slides that window with a crossfaded overlap. Reproduces upstream
-to correlation 1.00000000.
+window** and the adapter slides that window with a crossfaded overlap. It is checked
+against upstream.
 
 ## voiceisolator
 

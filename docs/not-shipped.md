@@ -89,13 +89,12 @@ Both of these were exported and measured rather than reasoned about.
 ### LiSenNet — the published ONNX port does not reconstruct
 
 56 K parameters and under 300 KB, which would make it the smallest engine here, and the
-third-party ONNX port is MIT. The graph runs and its output looks plausible (it attenuates,
-median gain 0.39), but the full pipeline **destroys the signal**: −10.8 dB SNR at 11 dB
-input.
+third-party ONNX port is MIT. The graph runs and its output looks plausible (it attenuates),
+but the full pipeline **destroys the signal**: the output SNR is below the input SNR.
 
 That is not a porting error on this side. An adapter written to the port's own reference
-implementation reproduces that reference **exactly**, and the reference produces the same
-−10.8 dB. So the exported graph does not match the front-end its reference documents, and
+implementation reproduces that reference **exactly**, and the reference gives the same
+bad result. So the exported graph does not match the front-end its reference documents, and
 there is no upstream-validated export to check against. Revisit if an official export
 appears, or by exporting from the original PyTorch weights.
 
@@ -166,8 +165,8 @@ Patterns worth checking before investing in a candidate:
   correct: zeroing or scaling `sp` changes the module's output by exactly zero, so the
   tracer was right to drop it. Verify by perturbing the argument before concluding
   anything was baked in.
-- **Measure parity on real speech.** `voicefixer` reads 6.8e-02 on random noise and
-  2.3e-04 on speech — the same graph. Noise is out of domain for a speech model and drives
+- **Measure parity on real speech.** The same `voicefixer` graph has a much
+  larger error on random noise than on speech. Noise is out of domain for a speech model and drives
   it into a regime where float error through a deep network amplifies. Judge relative
   error and correlation, not an absolute figure against an unrepresentative input.
 

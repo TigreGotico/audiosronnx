@@ -156,15 +156,15 @@ The ONNX weights are **CC-BY-NC-4.0**: that covers the model, not audio restored
 Both transformer engines can ship an int8-quantized feature extractor. Quantization cost
 scales with encoder depth, so it is a per-engine decision:
 
-| Engine | fp32 | int8 | int8 vs fp32 | Default |
-|--------|------|------|--------------|---------|
-| sidon (8-layer) | — | ~410 MB | near-lossless | int8 |
-| callenhancer (24-layer) | ~2.3 GB | ~580 MB | corr 0.969, ~12 dB SNR | **fp32** |
+| Engine | Encoder depth | Default feature extractor |
+|--------|---------------|---------------------------|
+| sidon | 8 layers | int8 |
+| callenhancer | 24 layers | **fp32** |
 
 Per-layer rounding error accumulates with depth. Sidon's shallow encoder quantizes
-cleanly; CallEnhancer's 24-layer encoder loses about 12 dB SNR end-to-end, which is
-audible. CallEnhancer therefore defaults to fp32, whose weights ride in an external
-`.onnx.data` sidecar fetched automatically alongside the graph.
+cleanly. CallEnhancer's 24-layer encoder loses audible quality in int8, so it defaults to
+fp32, whose weights ride in an external `.onnx.data` sidecar fetched automatically
+alongside the graph.
 
 Decoders always ship fp32 — the DAC vocoder is small and quantizes poorly.
 
