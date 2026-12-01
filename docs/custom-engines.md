@@ -1,4 +1,11 @@
 # Custom engines
+<!-- agent-hint
+covers: how to register an engine with register_engine and EngineEntry
+source: audiosronnx/api.py, audiosronnx/base.py, examples/custom_engine.py
+generated: no
+verify: python3 -c "from audiosronnx import register_engine, EngineEntry" && grep -q register_engine docs/custom-engines.md
+see: docs/index.md
+-->
 
 The registry is public. A third-party engine is a subclass plus an `EngineEntry`, and it
 then works with `load_sr`/`load_denoise`, the CLI, and everything else.
@@ -78,3 +85,7 @@ These are what the shipped engines do, and what makes them predictable:
   downloads are cached and reproducible.
 - **Survive degenerate input.** Empty, single-sample, silent, and non-finite input must
   return finite output of the contracted length rather than raising.
+
+---
+
+[← Prev](cli.md) · [Home](index.md) · [Next →](conversion.md)

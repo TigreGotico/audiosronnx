@@ -1,4 +1,11 @@
 # Conversion
+<!-- agent-hint
+covers: how the ONNX graphs are made and checked against upstream
+source: conversion/
+generated: no
+verify: test -d conversion
+see: docs/index.md
+-->
 
 Weights are exported from the upstream PyTorch releases, validated, and published to the
 Hugging Face Hub pinned by revision. The scripts live in [`../conversion/`](../conversion)
@@ -42,7 +49,7 @@ python conversion/export_voiceisolator.py --out ./out/large
 python conversion/export_voiceisolator.py --sub agent --out ./out/large/agent
 ```
 
-Each export writes `step.onnx` with its 2.2 GB of weights in `step.onnx.data`, `enroll.onnx`
+Each export writes `step.onnx` with its weights in `step.onnx.data`, `enroll.onnx`
 and `config.json`. `load_denoise("voiceisolator", model_dir=...)` loads a local export.
 `conversion/check_voiceisolator.py <dir> <speech.wav>` compares an export with upstream's
 PyTorch streaming step on 14 s of audio, past the point where its 10 s rings wrap.
@@ -58,17 +65,8 @@ A graph is not accepted on a successful export. Each is checked two ways:
 The second matters more than the first. Reproducing a model but not its surrounding
 pipeline yields audio that sounds plausible and is quietly wrong.
 
-| Engine | End-to-end agreement |
-|--------|---------------------|
-| dpdfnet | max abs err 1.7e-8 |
-| mossformer2 | correlation 0.99999999 |
-| frcrn | correlation 0.99999994 |
-| mpsenet | correlation 0.99998752 |
-| hifiganbwe | correlation 1.0000 |
-| apbwe | correlation 0.9998 |
-| voiceisolator (CPU release, both models, fp32 and int8) | max abs err 0.0 vs upstream's ONNX runtime |
-| voiceisolator (555 M, release and agent, gated and ungated) | max abs err 1.2e-7 or better vs upstream `stream_step`, 14 s |
-| unipase | correlation 0.99999988 (fp16 variant: 0.99993) |
+`conversion/` holds the export script of each engine. The script checks the graph against
+the upstream pipeline.
 
 ## Export hazards
 
@@ -77,8 +75,8 @@ Three failure modes that a naive parity check passes.
 ### Constant folding bakes in the traced length
 
 `do_constant_folding=True` can specialise a graph to the sequence length it was traced at.
-MossFormer2 exported this way reads a clean 1e-4 **at the traced length** and is badly
-wrong elsewhere — max abs err 1.4 at 1.2× that length, 4.4 at 2×.
+MossFormer2 exported this way agrees with PyTorch **at the traced length** and is badly
+wrong at other lengths.
 
 Export attention models with `do_constant_folding=False`, and sweep several lengths against
 the PyTorch module afterwards. Fully-convolutional graphs are immune; `frcrn` was verified
@@ -100,8 +98,8 @@ Upstream code routinely normalises, pads or scales around the model, and the mod
 sensitive to it:
 
 - **FRCRN** applies a two-stage RMS normalisation to −25 dBFS and an idiosyncratic padding
-  rule. Omitting them drops end-to-end correlation to **0.27** while still producing
-  speech-like output.
+  rule. Without them, the output still sounds like speech but is far from the upstream
+  output.
 - **MossFormer2** scales the waveform by 32768 before its filterbank; log-mel is not
   scale-invariant.
 - **DPDFNet** seeds its recurrent state from values embedded in the ONNX metadata. Starting
@@ -114,9 +112,12 @@ inferring.
 ## Checkpoints are not interchangeable
 
 Where a project publishes several checkpoints, they can differ more than the architecture
-does. MP-SENet's DNS Challenge checkpoint recovers **+4.8 / +8.9 / +11.7 dB** on broadband
-noise where its VoiceBank+DEMAND checkpoint manages **+1.5 / +2.0 / +4.1 dB**. Both are
-published, and `dns` is the default.
+does. MP-SENet publishes a DNS Challenge checkpoint and a VoiceBank+DEMAND checkpoint, and
+`dns` is the default.
 
 Measure each checkpoint rather than taking the one the paper's headline number was reported
 on.
+
+---
+
+[← Prev](custom-engines.md) · [Home](index.md) · [Next →](not-shipped.md)

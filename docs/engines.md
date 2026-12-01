@@ -1,29 +1,39 @@
 # Bandwidth-extension engines
+<!-- agent-hint
+covers: every bandwidth-extension engine, the measured board, precision
+source: audiosronnx/engines/, audiosronnx/api.py, benchmarks/results/published/
+generated: the table between the benchmark markers (benchmarks/render.py)
+verify: python3 -c "import audiosronnx as a;t=open('docs/engines.md').read();m=[e for e in a.available_models() if e not in a.available_denoisers() and '## '+e not in t];print(m);assert not m"
+see: docs/index.md
+-->
 
 Every engine here takes narrowband or low-fidelity speech and produces **48 kHz** output
 through `load_sr()`. They differ in how much they invent, how much they cost, and whether
 they merely extend the band or resynthesise the speech outright.
 
-| Engine | Input | Size | CPU speed | License |
-|--------|-------|------|-----------|---------|
-| [lavasr](#lavasr) (default) | 8–48 kHz | ~52 MB | ~50× realtime | Apache-2.0 |
-| [novasr](#novasr) | 16 kHz | ~0.2 MB | ~1000× realtime | Apache-2.0 |
-| [flowhigh](#flowhigh) | any | ~200 MB | slow (4 ODE steps) | MIT |
-| [hifiganbwe](#hifiganbwe) | any | ~4 MB | fast | MIT |
-| [apbwe](#apbwe) | any (12 kHz band) | ~120 MB | moderate | MIT |
-| [sidon](#sidon) | 16 kHz | ~410 MB | ~0.6× realtime | MIT |
-| [callenhancer](#callenhancer) | 8–16 kHz | ~3 GB fp32 / ~1.3 GB int8 | ~0.3–0.4× realtime | CC-BY-NC-4.0 |
+| Engine | Input | License |
+|--------|-------|---------|
+| [lavasr](#lavasr) (default) | 8–48 kHz | Apache-2.0 |
+| [novasr](#novasr) | 16 kHz | Apache-2.0 |
+| [flowhigh](#flowhigh) | any | MIT |
+| [hifiganbwe](#hifiganbwe) | any | MIT |
+| [apbwe](#apbwe) | any (12 kHz band) | MIT |
+| [sidon](#sidon) | 16 kHz | MIT |
+| [callenhancer](#callenhancer) | 8–16 kHz | CC-BY-NC-4.0 |
+
+The [measured board](#measured-board) gives the speed (RTF) and the size of each engine it
+scores.
 
 ## Choosing
 
-- **General purpose** — `lavasr`. It accepts any rate from 8 to 48 kHz, preserves the
-  original low band through a Linkwitz-Riley merge, and runs far faster than realtime.
-- **Tight footprint** — `novasr` at ~0.2 MB, or `hifiganbwe` at ~4 MB.
-- **Best spectral accuracy** — `apbwe`.
-- **Damaged, not merely narrowband** — `sidon` or `callenhancer`. These *resynthesise*
+- **General purpose**: `lavasr`. It accepts any rate from 8 to 48 kHz, preserves the
+  original low band through a Linkwitz-Riley merge.
+- **Tight footprint**: `novasr` or `hifiganbwe`.
+- **Best spectral accuracy**: `apbwe`.
+- **Damaged, not only narrowband**: `sidon` or `callenhancer`. These *resynthesise*
   speech rather than extend its band, which fixes codec artefacts and noise that a
   bandwidth extender cannot, at a much higher cost.
-- **Telephony specifically** — `callenhancer`, trained on G.711/GSM call audio.
+- **Telephony specifically**: `callenhancer`, trained on G.711/GSM call audio.
 
 A restoration engine reconstructs the signal, so its output is **enhanced-real**, not
 ground truth. That is fine as an acoustic-model target and fine for listening; treat any
@@ -66,20 +76,18 @@ runs in numpy/scipy.
 sr = load_sr("lavasr", denoise=True, cutoff_hz=6000)
 ```
 
-- `denoise` (bool) — run the UL-UNAS denoiser before extension.
-- `cutoff_hz` (int) — crossover for the spectral merge.
+- `denoise` (bool): run the UL-UNAS denoiser before extension.
+- `cutoff_hz` (int): crossover for the spectral merge.
 
 ## novasr
 
-A ~52 KB conv1d / BigVGAN-snake generator that upsamples 16 kHz to 48 kHz in one
-time-domain pass. Extremely fast and memory-light, at lower fidelity than lavasr. Suited
-to on-device use and quick dataset passes.
+A small conv1d / BigVGAN-snake generator that upsamples 16 kHz to 48 kHz in one
+time-domain pass. It is light on memory, and suits on-device use and quick dataset passes.
 
 ## hifiganbwe
 
 HiFi-GAN+ (Su et al., ICASSP 2021): bandlimited kaiser interpolation to 48 kHz followed by
-a non-causal WaveNet that reconstructs the high band. Time-domain, ~1M parameters, no
-spectral front-end, accepts any input rate.
+a non-causal WaveNet that reconstructs the high band. Time-domain, no spectral front-end, accepts any input rate.
 
 ## apbwe
 
@@ -101,16 +109,16 @@ sr = load_sr("flowhigh", seed=None)    # upstream's non-reproducible sampling
 sr = load_sr("flowhigh", merge=False)  # return the vocoder output unmerged
 ```
 
-- `steps` — Euler steps (default 4, upstream's setting). Cost scales linearly.
-- `seed` — the sampler starts from `mel(cond) + eps`. Upstream draws `eps` freshly each
+- `steps`: Euler steps (default 4, upstream's setting). Cost scales linearly.
+- `seed`: the sampler starts from `mel(cond) + eps`. Upstream draws `eps` freshly each
   run, so its output is not reproducible; this engine seeds it by default.
-- `merge` — keep the input's own low band and take only the reconstructed high band, the
+- `merge`: keep the input's own low band and take only the reconstructed high band, the
   same idea as lavasr's spectral merge. On by default.
 
 It is generative, so it *invents* the high band rather than estimating it: expect plausible
 detail rather than a faithful reconstruction, and treat the result as enhanced-real. Two
-graphs totalling ~200 MB and four network evaluations per utterance make it the slowest
-engine here — for offline work, not interactive use.
+graphs and four network evaluations per utterance make it slow, so use it for offline work,
+not interactive use.
 
 ## sidon
 
@@ -119,13 +127,14 @@ predictor, LoRA-adapted to denoise SSL representations, feeds a DAC vocoder that
 resynthesises clean 48 kHz audio from degraded 16 kHz input. The SeamlessM4T log-mel
 front-end runs in numpy; the feature extractor ships int8-quantized.
 
-At roughly 0.6× realtime on CPU it suits offline dataset work rather than interactive use.
+It is slower than the bandwidth extenders, so it suits offline dataset work rather than
+interactive use.
 
 ## callenhancer
 
 CallEnhancer (Scicom-intl): call-centre and telephony restoration. The same two-graph
 shape as sidon, but with the *full* 24-layer w2v-BERT 2.0 feature predictor (LoRA merged
-into the base weights) driving a 188M-parameter DAC vocoder, trained on narrowband,
+into the base weights) driving a DAC vocoder, trained on narrowband,
 codec'd call audio (G.711/GSM, 8–16 kHz).
 
 ```python
@@ -134,27 +143,27 @@ sr = load_sr("callenhancer", precision="int8")   # ~4x smaller, audibly lossy
 sr = load_sr("callenhancer", chunk_seconds=60)   # window very long calls
 ```
 
-- `precision` — `"fp32"` (default) or `"int8"`. See [Precision](#precision).
-- `chunk_seconds` — `0` (default) runs one length-invariant pass. A positive value windows
+- `precision`: `"fp32"` (default) or `"int8"`. See [Precision](#precision).
+- `chunk_seconds`: `0` (default) runs one length-invariant pass. A positive value windows
   the audio with a 2 s crossfaded overlap, trading a little seam overhead for much lower
   peak memory on long calls, since attention is O(T²).
 
-The ONNX weights are **CC-BY-NC-4.0** — that covers the model, not audio restored with it.
+The ONNX weights are **CC-BY-NC-4.0**: that covers the model, not audio restored with it.
 
 ## Precision
 
 Both transformer engines can ship an int8-quantized feature extractor. Quantization cost
 scales with encoder depth, so it is a per-engine decision:
 
-| Engine | fp32 | int8 | int8 vs fp32 | Default |
-|--------|------|------|--------------|---------|
-| sidon (8-layer) | — | ~410 MB | near-lossless | int8 |
-| callenhancer (24-layer) | ~2.3 GB | ~580 MB | corr 0.969, ~12 dB SNR | **fp32** |
+| Engine | Encoder depth | Default feature extractor |
+|--------|---------------|---------------------------|
+| sidon | 8 layers | int8 |
+| callenhancer | 24 layers | **fp32** |
 
 Per-layer rounding error accumulates with depth. Sidon's shallow encoder quantizes
-cleanly; CallEnhancer's 24-layer encoder loses about 12 dB SNR end-to-end, which is
-audible. CallEnhancer therefore defaults to fp32, whose weights ride in an external
-`.onnx.data` sidecar fetched automatically alongside the graph.
+cleanly. CallEnhancer's 24-layer encoder loses audible quality in int8, so it defaults to
+fp32, whose weights ride in an external `.onnx.data` sidecar fetched automatically
+alongside the graph.
 
 Decoders always ship fp32 — the DAC vocoder is small and quantizes poorly.
 
@@ -167,3 +176,7 @@ hifiganbwe from [brentspell/hifi-gan-bwe](https://github.com/brentspell/hifi-gan
 from [sarulab-speech/Sidon](https://github.com/sarulab-speech/Sidon) (MIT); callenhancer
 from [Scicom-intl/CallEnhancer](https://huggingface.co/Scicom-intl/CallEnhancer)
 (CC-BY-NC-4.0).
+
+---
+
+[← Prev](denoising.md) · [Home](index.md) · [Next →](api.md)

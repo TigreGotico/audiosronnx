@@ -173,8 +173,7 @@ register_engine(EngineEntry(
     adapter_class=FRCRNAdapter,
     description=(
         "FRCRN (ClearerVoice-Studio): 16 kHz complex-mask denoiser, two stacked UNets "
-        "with frequency-recurrent layers. Highest benchmark scores of the shipped "
-        "denoisers (PESQ 3.23 on VoiceBank+DEMAND). One waveform-to-waveform ONNX graph. "
+        "with frequency-recurrent layers. One waveform-to-waveform ONNX graph. "
         "ONNX from AudioSRonnx/frcrn. (Alibaba, Apache-2.0)"
     ),
     input_sample_rate=_SR,
