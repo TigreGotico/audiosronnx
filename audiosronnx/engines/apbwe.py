@@ -106,8 +106,7 @@ register_engine(
         adapter_class=APBWEAdapter,
         description=(
             "AP-BWE: dual-ConvNeXt amplitude-phase bandwidth extension in the STFT "
-            "domain, input -> 48 kHz (12 kHz-band model). Highest LSD accuracy of the "
-            "shipped engines. ONNX from AudioSRonnx/apbwe. (Lu et al., MIT)"
+            "domain, input -> 48 kHz (12 kHz-band model). ONNX from AudioSRonnx/apbwe. (Lu et al., MIT)"
         ),
         input_sample_rate=0,
         output_sample_rate=_OUT_SR,

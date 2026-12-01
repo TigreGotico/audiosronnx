@@ -29,7 +29,7 @@ scores.
 - **General purpose**: `lavasr`. It accepts any rate from 8 to 48 kHz, preserves the
   original low band through a Linkwitz-Riley merge.
 - **Tight footprint**: `novasr` or `hifiganbwe`.
-- **Best spectral accuracy**: `apbwe`.
+- **Amplitude and phase prediction**: `apbwe`.
 - **Damaged, not only narrowband**: `sidon` or `callenhancer`. These *resynthesise*
   speech rather than extend its band, which fixes codec artefacts and noise that a
   bandwidth extender cannot, at a much higher cost.
@@ -91,8 +91,7 @@ a non-causal WaveNet that reconstructs the high band. Time-domain, no spectral f
 
 ## apbwe
 
-AP-BWE (Lu et al.): dual-ConvNeXt amplitude-and-phase prediction in the STFT domain, and
-the strongest log-spectral-distance accuracy of these engines. The packaged checkpoint is
+AP-BWE (Lu et al.): dual-ConvNeXt amplitude-and-phase prediction in the STFT domain. The packaged checkpoint is
 the 12 kHz→48 kHz model.
 
 ## flowhigh
