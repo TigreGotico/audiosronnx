@@ -67,3 +67,11 @@ def test_register_custom_engine():
         assert get_engine("_dummy_test").adapter_class is _Dummy
     finally:
         ENGINE_REGISTRY.pop("_dummy_test", None)
+
+
+@pytest.mark.parametrize("engine", ["gtcrn", "voicefixer"])
+def test_load_sr_refuses_denoise_and_enhance_engines(engine):
+    from audiosronnx import load_sr
+
+    with pytest.raises(ValueError, match=rf"'{engine}' is a '(denoise|enhance)' engine; use load_denoise\(\)"):
+        load_sr(engine)

@@ -49,6 +49,10 @@ def load_sr(
         >>> out, rate = sr.upscale("telephone_8k.wav")   # -> (float32 array, 48000)
     """
     entry = get_engine(engine)
+    if entry.kind != "sr":
+        raise ValueError(
+            f"{engine!r} is a {entry.kind!r} engine; use load_denoise() for it."
+        )
     return entry.adapter_class(
         providers=providers, cache_dir=cache_dir, revision=revision, **engine_kwargs
     )
