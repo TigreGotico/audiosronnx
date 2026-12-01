@@ -21,9 +21,7 @@ Only the generator is exported. CMGAN's discriminator exists to supply the metri
 training loss and has no role at inference.
 
 Being a *metric* GAN, it optimises PESQ rather than waveform fidelity, and the two
-diverge: on speech at 11 dB input SNR it gains **+0.76 PESQ while losing 1.5 dB SNR**. It
-makes audio sound better and match the reference waveform less. Every engine here trained
-on an SNR-shaped objective gains on both, so reach for cmgan only when perceptual quality
+can diverge. Reach for cmgan only when perceptual quality
 is the target and waveform fidelity is not.
 
 ONNX artifact: ``AudioSRonnx/cmgan`` (MIT).

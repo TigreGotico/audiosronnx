@@ -18,12 +18,8 @@ than by reusing the noisy complex spectrum.
 Upstream also RMS-normalises the whole utterance (``sqrt(n / Σx²)``) before the STFT and
 undoes it afterwards; that is reproduced here.
 
-Upstream publishes two checkpoints and they are **not** interchangeable. On speech
-corrupted with broadband Gaussian noise (19 / 11 / 5 dB input SNR) the DNS Challenge
-checkpoint recovers **+4.8 / +8.8 / +11.7 dB**, while the VoiceBank+DEMAND one manages only
-+1.5 / +2.0 / +4.1 dB — it generalises poorly beyond the noise types it trained on. ``dns``
-is therefore the default; ``vb`` is what the published VoiceBank+DEMAND PESQ figures were
-measured with.
+Upstream publishes two checkpoints and they are **not** interchangeable. ``dns`` (DNS Challenge)
+is the default; ``vb`` is the VoiceBank+DEMAND checkpoint.
 
 ONNX artifact: ``AudioSRonnx/mpsenet`` (MIT).
 
@@ -75,8 +71,8 @@ class MPSENetAdapter(Denoiser):
     ----------
     model:
         Which upstream checkpoint to run. ``"dns"`` (default) is trained on the DNS
-        Challenge data and handles broadband noise far better; ``"vb"`` is the
-        VoiceBank+DEMAND checkpoint the published PESQ figures come from.
+        Challenge data; ``"vb"`` is the
+        VoiceBank+DEMAND checkpoint.
     providers:
         onnxruntime execution providers (default CPU).
     cache_dir:

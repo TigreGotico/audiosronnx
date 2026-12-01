@@ -1,8 +1,7 @@
 """FRCRN denoise adapter: ``frcrn``.
 
-FRCRN (*Frequency Recurrent CRN*, Alibaba / ClearerVoice-Studio) is the strongest-scoring
-denoiser here on the standard benchmark — **PESQ 3.23 / STOI 0.95 / SI-SDR 19.22** on
-VoiceBank+DEMAND, and 2nd place in the 2022 DNS Challenge. It runs at 16 kHz and predicts
+FRCRN (*Frequency Recurrent CRN*, Alibaba / ClearerVoice-Studio) is a
+denoiser trained on VoiceBank+DEMAND and the DNS Challenge data. It runs at 16 kHz and predicts
 a complex mask through two stacked UNets with frequency-recurrent layers.
 
 Unlike the other denoise engines here it is **not** a per-frame streaming graph: the whole
