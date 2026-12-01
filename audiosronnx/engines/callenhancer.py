@@ -48,7 +48,7 @@ _DEC = "decoder.onnx"
 #: feature-extractor graph per precision. ``fp32`` is full-fidelity (weights ride in an
 #: external ``.onnx.data`` sidecar that is fetched alongside); ``int8`` is ~4x smaller but,
 #: on this 24-layer encoder, audibly lossy — a size/speed trade, not
-#: free. See the precision section of docs/engines.md.
+#: free. docs/engines.md shows the precision option.
 _FE_FILES = {"fp32": "feature_extractor.onnx", "int8": "feature_extractor.int8.onnx"}
 _DEFAULT_PRECISION = "fp32"
 
