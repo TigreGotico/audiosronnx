@@ -35,7 +35,7 @@ running tens of network evaluations per utterance, and/or a separate neural voco
 
 | Model | License | Blocker |
 |-------|---------|---------|
-| [AudioSR](https://github.com/haoheliu/versatile_audio_super_resolution) | MIT | ~6 GB latent diffusion (VAE + LDM + vocoder). Iterative sampler, ~0.6× realtime **on GPU**. |
+| [AudioSR](https://github.com/haoheliu/versatile_audio_super_resolution) | MIT | Latent diffusion (VAE + LDM + vocoder) with an iterative sampler, slow even **on GPU**. |
 | [resemble-enhance](https://github.com/resemble-ai/resemble-enhance) | MIT | Four networks: UNet denoiser, IRMAE autoencoder, a CFM ODE sampler, and a UnivNet vocoder. See below — the reason recorded here previously was wrong. |
 | [SGMSE / SGMSE+](https://github.com/sp-uhh/sgmse) | MIT | Score-based diffusion in the complex STFT domain, requiring iterative reverse-diffusion steps. Its own 2025 streaming follow-up reaches real time only on a consumer GPU. |
 | [NU-Wave2](https://github.com/maum-ai/nuwave2) | BSD-3-Clause | Diffusion with an iterative sampler. The license is permissive; the sampler is the blocker. |
@@ -88,7 +88,7 @@ Both of these were exported and measured rather than reasoned about.
 
 ### LiSenNet — the published ONNX port does not reconstruct
 
-56 K parameters and under 300 KB, which would make it the smallest engine here, and the
+A very small model, and the
 third-party ONNX port is MIT. The graph runs and its output looks plausible (it attenuates),
 but the full pipeline **destroys the signal**: the output SNR is below the input SNR.
 
@@ -117,7 +117,7 @@ impossibility, and it should be recorded as such.
 
 ### NU-Wave2 — the transform is inside the model
 
-BSD-3-Clause, 1.71 M parameters, and its diffusion sampler is not the problem: like
+BSD-3-Clause, and its diffusion sampler is not the problem: like
 `flowhigh`'s, that loop would run in numpy outside the graph.
 
 The weights load cleanly once two quirks are handled — the checkpoint carries a **double**

@@ -11,23 +11,24 @@ Every engine here takes narrowband or low-fidelity speech and produces **48 kHz*
 through `load_sr()`. They differ in how much they invent, how much they cost, and whether
 they merely extend the band or resynthesise the speech outright.
 
-| Engine | Input | Size | License |
-|--------|-------|------|---------|
-| [lavasr](#lavasr) (default) | 8–48 kHz | ~52 MB | Apache-2.0 |
-| [novasr](#novasr) | 16 kHz | ~0.2 MB | Apache-2.0 |
-| [flowhigh](#flowhigh) | any | ~200 MB | MIT |
-| [hifiganbwe](#hifiganbwe) | any | ~4 MB | MIT |
-| [apbwe](#apbwe) | any (12 kHz band) | ~120 MB | MIT |
-| [sidon](#sidon) | 16 kHz | ~410 MB | MIT |
-| [callenhancer](#callenhancer) | 8–16 kHz | ~3 GB fp32 / ~1.3 GB int8 | CC-BY-NC-4.0 |
+| Engine | Input | License |
+|--------|-------|---------|
+| [lavasr](#lavasr) (default) | 8–48 kHz | Apache-2.0 |
+| [novasr](#novasr) | 16 kHz | Apache-2.0 |
+| [flowhigh](#flowhigh) | any | MIT |
+| [hifiganbwe](#hifiganbwe) | any | MIT |
+| [apbwe](#apbwe) | any (12 kHz band) | MIT |
+| [sidon](#sidon) | 16 kHz | MIT |
+| [callenhancer](#callenhancer) | 8–16 kHz | CC-BY-NC-4.0 |
 
-The [measured board](#measured-board) gives the speed (RTF) of each engine it scores.
+The [measured board](#measured-board) gives the speed (RTF) and the size of each engine it
+scores.
 
 ## Choosing
 
 - **General purpose**: `lavasr`. It accepts any rate from 8 to 48 kHz, preserves the
   original low band through a Linkwitz-Riley merge.
-- **Tight footprint**: `novasr` at ~0.2 MB, or `hifiganbwe` at ~4 MB.
+- **Tight footprint**: `novasr` or `hifiganbwe`.
 - **Best spectral accuracy**: `apbwe`.
 - **Damaged, not only narrowband**: `sidon` or `callenhancer`. These *resynthesise*
   speech rather than extend its band, which fixes codec artefacts and noise that a
@@ -80,15 +81,13 @@ sr = load_sr("lavasr", denoise=True, cutoff_hz=6000)
 
 ## novasr
 
-A ~52 KB conv1d / BigVGAN-snake generator that upsamples 16 kHz to 48 kHz in one
-time-domain pass. Extremely fast and memory-light, at lower fidelity than lavasr. Suited
-to on-device use and quick dataset passes.
+A small conv1d / BigVGAN-snake generator that upsamples 16 kHz to 48 kHz in one
+time-domain pass. It is light on memory, and suits on-device use and quick dataset passes.
 
 ## hifiganbwe
 
 HiFi-GAN+ (Su et al., ICASSP 2021): bandlimited kaiser interpolation to 48 kHz followed by
-a non-causal WaveNet that reconstructs the high band. Time-domain, ~1M parameters, no
-spectral front-end, accepts any input rate.
+a non-causal WaveNet that reconstructs the high band. Time-domain, no spectral front-end, accepts any input rate.
 
 ## apbwe
 
@@ -118,8 +117,8 @@ sr = load_sr("flowhigh", merge=False)  # return the vocoder output unmerged
 
 It is generative, so it *invents* the high band rather than estimating it: expect plausible
 detail rather than a faithful reconstruction, and treat the result as enhanced-real. Two
-graphs totalling ~200 MB and four network evaluations per utterance make it the slowest
-engine here — for offline work, not interactive use.
+graphs and four network evaluations per utterance make it slow, so use it for offline work,
+not interactive use.
 
 ## sidon
 
@@ -135,7 +134,7 @@ interactive use.
 
 CallEnhancer (Scicom-intl): call-centre and telephony restoration. The same two-graph
 shape as sidon, but with the *full* 24-layer w2v-BERT 2.0 feature predictor (LoRA merged
-into the base weights) driving a 188M-parameter DAC vocoder, trained on narrowband,
+into the base weights) driving a DAC vocoder, trained on narrowband,
 codec'd call audio (G.711/GSM, 8–16 kHz).
 
 ```python

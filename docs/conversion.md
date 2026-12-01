@@ -49,7 +49,7 @@ python conversion/export_voiceisolator.py --out ./out/large
 python conversion/export_voiceisolator.py --sub agent --out ./out/large/agent
 ```
 
-Each export writes `step.onnx` with its 2.2 GB of weights in `step.onnx.data`, `enroll.onnx`
+Each export writes `step.onnx` with its weights in `step.onnx.data`, `enroll.onnx`
 and `config.json`. `load_denoise("voiceisolator", model_dir=...)` loads a local export.
 `conversion/check_voiceisolator.py <dir> <speech.wav>` compares an export with upstream's
 PyTorch streaming step on 14 s of audio, past the point where its 10 s rings wrap.
