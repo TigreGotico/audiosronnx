@@ -47,7 +47,7 @@ _HF_REVISION: Optional[str] = "302682459d18c584710d162246e1b8265ab7f1cb"
 _DEC = "decoder.onnx"
 #: feature-extractor graph per precision. ``fp32`` is full-fidelity (weights ride in an
 #: external ``.onnx.data`` sidecar that is fetched alongside); ``int8`` is ~4x smaller but,
-#: on this 24-layer encoder, audibly lossy (~12 dB SNR vs fp32) — a size/speed trade, not
+#: on this 24-layer encoder, audibly lossy — a size/speed trade, not
 #: free. See the README precision table.
 _FE_FILES = {"fp32": "feature_extractor.onnx", "int8": "feature_extractor.int8.onnx"}
 _DEFAULT_PRECISION = "fp32"
@@ -82,8 +82,8 @@ class CallEnhancerAdapter(SRModel):
         lower peak memory footprint on very long calls (w2v-BERT attention is O(T^2)).
     precision:
         Feature-extractor weight precision: ``"fp32"`` (default, full fidelity, ~2.3 GB)
-        or ``"int8"`` (~580 MB, ~4x smaller and faster but audibly lossy on this model —
-        ~12 dB SNR vs fp32). ``fe_path`` overrides this.
+        or ``"int8"`` (~580 MB, ~4x smaller but audibly lossy on this model).
+        ``fe_path`` overrides this.
     """
 
     input_sample_rate = _IN_SR
