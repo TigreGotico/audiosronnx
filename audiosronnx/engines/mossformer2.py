@@ -1,8 +1,7 @@
 """MossFormer2 denoise adapter: ``mossformer2``.
 
-MossFormer2 (Alibaba / ClearerVoice-Studio) is a 55 M-parameter hybrid transformer +
-recurrent mask predictor and the strongest **fullband 48 kHz** denoiser here — it reports
-**PESQ 3.16 / STOI 0.95 / SI-SDR 19.38** on VoiceBank+DEMAND, and unlike frcrn and gtcrn it
+MossFormer2 (Alibaba / ClearerVoice-Studio) is a hybrid transformer +
+recurrent mask predictor and a **fullband 48 kHz** denoiser. Unlike frcrn and gtcrn it
 does not throw away everything above 8 kHz.
 
 The exported graph predicts a spectral mask from log-mel features::
@@ -167,9 +166,8 @@ register_engine(EngineEntry(
     alias="mossformer2",
     adapter_class=MossFormer2Adapter,
     description=(
-        "MossFormer2 (ClearerVoice-Studio): 55M-param hybrid transformer/recurrent mask "
-        "predictor, the strongest fullband 48 kHz denoiser here (PESQ 3.16 on "
-        "VoiceBank+DEMAND). Kaldi log-mel front-end and mask application in numpy. "
+        "MossFormer2 (ClearerVoice-Studio): hybrid transformer/recurrent mask "
+        "predictor, a fullband 48 kHz denoiser. Kaldi log-mel front-end and mask application in numpy. "
         "ONNX from AudioSRonnx/mossformer2. (Alibaba, Apache-2.0)"
     ),
     input_sample_rate=_SR,

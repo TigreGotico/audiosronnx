@@ -279,7 +279,7 @@ register_engine(
         description=(
             "LavaSR: Vocos-based bandwidth extension with a Linkwitz-Riley spectral "
             "merge and optional UL-UNAS denoiser. Any input 8-48 kHz -> 48 kHz. "
-            "~52 MB, ~50x realtime on CPU. ONNX from AudioSRonnx/lavasr."
+            "~52 MB. ONNX from AudioSRonnx/lavasr."
         ),
         input_sample_rate=0,
         output_sample_rate=_OUT_SR,

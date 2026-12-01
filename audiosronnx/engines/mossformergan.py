@@ -1,8 +1,7 @@
 """MossFormerGAN denoise adapter: ``mossformergan``.
 
 MossFormerGAN (Alibaba / ClearerVoice-Studio) pairs the MossFormer attention backbone with
-a metric-GAN objective, and holds the **highest published PESQ of any model surveyed for
-this library — 3.47** on VoiceBank+DEMAND.
+a metric-GAN objective.
 
 Like :mod:`~audiosronnx.engines.cmgan` it predicts a masked magnitude plus an additive
 complex residual, so it corrects phase rather than reusing the noisy phase::
@@ -169,7 +168,7 @@ register_engine(EngineEntry(
     adapter_class=MossFormerGANAdapter,
     description=(
         "MossFormerGAN (ClearerVoice-Studio): MossFormer attention with a metric-GAN "
-        "objective — the highest published PESQ (3.47) of any model surveyed here. Masked "
+        "objective. Masked "
         "magnitude plus an additive complex residual, run over a fixed 401-frame window. "
         "ONNX from AudioSRonnx/mossformergan. (Alibaba, Apache-2.0)"
     ),
