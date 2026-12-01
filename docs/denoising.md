@@ -1,4 +1,11 @@
 # Denoising
+<!-- agent-hint
+covers: every denoise engine, the measured board, how to choose one
+source: audiosronnx/engines/, audiosronnx/api.py, benchmarks/results/published/
+generated: the tables between the benchmark markers (benchmarks/render.py)
+verify: python3 -c "import re,audiosronnx as a;t=open('docs/denoising.md').read();m=[d for d in a.available_denoisers() if '## '+d not in t];print(m);assert not m"
+see: docs/index.md
+-->
 
 A denoiser removes background noise and **preserves the sample rate**. That makes it a
 different job from bandwidth extension, and it lives behind its own entry point:
@@ -13,8 +20,8 @@ dn.denoise_file("in.wav", "clean.wav")
 dn.denoise_dir("clips_in/", "clips_out/")
 ```
 
-`load_sr()` and `load_denoise()` reject each other's engines, so a bandwidth extender
-cannot be loaded as a denoiser by accident.
+`load_denoise()` rejects a bandwidth-extension engine, so a bandwidth extender cannot be
+loaded as a denoiser by accident.
 
 | Engine | Rate | Size | License | Notes |
 |--------|------|------|---------|-------|
@@ -92,9 +99,8 @@ If you only read one line: **use `dpdfnet`**. It needs no optional dependencies,
 | noise + reverb, SSL-model quality, size no object | **unipase** | generative WavLM enhancement; 16 kHz, 1.7 GB |
 
 Engines are kept even when something else beats them, so a result can be reproduced or an
-architecture compared. `cmgan` is the clearest case: it is dominated on both PESQ and SNR by
-`gtcrn` at a fourteenth of the size, and it stays because a conformer metric-GAN is a
-distinct thing to be able to run.
+architecture compared. `cmgan` stays because a conformer metric-GAN is a distinct thing to
+be able to run.
 
 **Licensing is yours to judge.** `metadenoiser` is CC-BY-NC-4.0. `voiceisolator` declares
 "other" upstream and publishes no license text. Everything else here is MIT or Apache-2.0. The restriction covers the weights, not audio processed with them.
@@ -107,54 +113,13 @@ and 48 kHz, and is among the strongest measured here.
 
 Then adjust:
 
-- **Fullband source (48 kHz) and quality matters most** — `mossformer2`. It is the only
+- **Fullband source (48 kHz) and quality matters most**: `mossformer2`. It is the only
   engine besides dpdfnet and deepfilternet that keeps content above 8 kHz, and the
   strongest of those.
-- **Footprint is the constraint** — `gtcrn` at 0.54 MB, or `mpsenet` at 9.7 MB if you want
+- **Footprint is the constraint**: `gtcrn` at 0.54 MB, or `mpsenet` at 9.7 MB if you want
   a full spectral model.
-- **Reproducing published benchmarks** — `frcrn` (PESQ 3.23 on VoiceBank+DEMAND).
-- **Already depend on `libdf`** — `deepfilternet` is the smallest 48 kHz option.
-
-### Measured performance
-
-SNR gain on one speech clip corrupted with broadband Gaussian noise, measured at three
-input SNRs against a fixed noise seed:
-
-| Engine | 19.1 dB in | 11.1 dB in | 5.1 dB in |
-|--------|-----------|------------|-----------|
-| dpdfnet | +4.9 dB | **+10.3 dB** | **+13.7 dB** |
-| mossformer2 | **+5.9 dB** | +10.4 dB | +13.4 dB |
-| mpsenet (`dns`) | +4.8 dB | +8.9 dB | +11.7 dB |
-| frcrn | +4.6 dB | +8.8 dB | +11.7 dB |
-| gtcrn | +3.5 dB | +7.3 dB | +7.5 dB |
-| cmgan | −7.7 dB | −1.5 dB | +3.5 dB |
-| metadenoiser (`dns64`) | +3.2 dB | +6.9 dB | +9.3 dB |
-| mossformergan | +2.6 dB | +8.3 dB | +11.6 dB |
-| voiceisolator | +0.7 dB | +5.8 dB | +7.8 dB |
-
-`dpdfnet` and `mossformer2` are close, trading places either side of ~11 dB input.
-`gtcrn` **saturates**: its gain stops scaling with noise level, which is the cost of
-23.7 K parameters. `cmgan` *loses* SNR on lightly-corrupted input, which is not a fault —
-see below.
-
-SNR is the wrong yardstick for every engine. Measured at 11 dB input, with PESQ alongside:
-
-| Engine | PESQ | ΔPESQ | ΔSNR |
-|--------|------|-------|------|
-| mpsenet | 2.64 | +1.47 | +8.9 dB |
-| frcrn | 2.46 | +1.29 | +8.8 dB |
-| mossformer2 | 2.41 | +0.94 | +10.4 dB |
-| gtcrn | 2.28 | +1.11 | +7.3 dB |
-| dpdfnet | 2.27 | +0.80 | +10.3 dB |
-| cmgan | 1.93 | +0.76 | −1.5 dB |
-
-`cmgan` is the clearest case of the two metrics disagreeing: it raises perceptual quality
-while moving the waveform *away* from the reference.
-
-Read these as one operating point, not a ranking. Broadband Gaussian noise is a
-deliberately hostile synthetic case and says little about speech babble, room noise or
-codec artefacts, and the published PESQ ordering disagrees with it — `frcrn` leads the
-benchmarks while measuring mid-pack here. Test on your own material.
+- **Reproducing published benchmarks**: `frcrn` (PESQ 3.23 on VoiceBank+DEMAND).
+- **Already depend on `libdf`**: `deepfilternet` is the smallest 48 kHz option.
 
 ## dpdfnet
 
@@ -223,10 +188,9 @@ load_denoise("mpsenet")               # dns checkpoint (default)
 load_denoise("mpsenet", model="vb")   # VoiceBank+DEMAND checkpoint
 ```
 
-The two upstream checkpoints are **not** interchangeable. On broadband noise the DNS
-Challenge checkpoint recovers **+4.8 / +8.8 / +11.7 dB** where the VoiceBank+DEMAND one
-manages only +1.5 / +2.0 / +4.1 dB — it generalises poorly beyond its training noise. Use
-`vb` only to reproduce the published VoiceBank PESQ figures.
+The two upstream checkpoints are **not** interchangeable: the VoiceBank+DEMAND checkpoint
+is trained on one noise set only. Use `vb` only to reproduce the published VoiceBank PESQ
+figures.
 
 ## gtcrn
 
@@ -245,24 +209,16 @@ conformer blocks attending along time and frequency in turn; two decoders emit a
 mask plus a complex residual, so it corrects phase rather than reusing the noisy phase. At
 1.83 M parameters it is among the smallest engines here, and the only conformer one.
 
-Being a *metric* GAN it optimises PESQ, and that objective diverges from waveform fidelity:
-at 11 dB input it gains **+0.76 PESQ while losing 1.5 dB SNR**.
-
-Note the trade honestly — on this material `gtcrn` scores higher on **both** metrics at a
-fourteenth of the size. Reach for cmgan when you want a conformer/metric-GAN specifically,
-or are reproducing its published results; otherwise start elsewhere.
+Being a *metric* GAN it optimises PESQ, and that objective can diverge from waveform
+fidelity. Reach for cmgan when you want a conformer metric-GAN specifically, or to
+reproduce its published results. Otherwise, start with another engine.
 
 ## mossformergan
 
 MossFormerGAN (Alibaba / ClearerVoice-Studio): the MossFormer attention backbone with a
 metric-GAN objective, and the **highest published PESQ of any model surveyed for this
 library — 3.47** on VoiceBank+DEMAND. Like `cmgan` it predicts a masked magnitude plus an
-additive complex residual, so it corrects phase rather than reusing it — but unlike `cmgan`
-it also gains on waveform SNR.
-
-Note the gap between benchmark and measurement: it leads on PESQ, while `dpdfnet` and
-`mossformer2` recover more SNR on the clip measured above. Both are true; pick on the axis
-you care about.
+additive complex residual, so it corrects phase rather than reusing it.
 
 MossFormer's group attention captures the traced sequence length in a reshape, so the graph
 takes a fixed **401-frame** window (~2.5 s) and the adapter slides it with a crossfaded
@@ -282,8 +238,8 @@ numpy.
 It is **generative**: it resynthesises speech rather than filtering it, so the detail it
 restores is invented. Treat the output as enhanced-real — fine to listen to and reasonable
 as an acoustic-model target, but not a faithful recovery of what was there. That also means
-SNR against a clean reference is the wrong yardstick for it, which is why it is absent from
-the table above.
+SNR against a clean reference is the wrong yardstick for it, so the board scores it on the
+compound-degradation table above.
 
 At 415 MB across two graphs it is the heaviest engine in the library, and it works over a
 fixed 5 s window that the adapter slides. Verified against upstream on real speech at
@@ -291,7 +247,7 @@ correlation 0.99999996.
 
 ## unipase
 
-UniPASE (Rong et al., *IEEE TASLP*): **generative universal speech enhancement** — noise
+UniPASE (Rong et al., *IEEE TASLP*): **generative universal speech enhancement**: noise
 and reverberation removed in a single feed-forward pass at 16 kHz. Its core is a de-noised
 WavLM-Large (`DeWavLM-Omni`) SSL encoder: the L1 and L24 representations are fused by a
 Vocos adapter and resynthesised by a Vocos vocoder. The encoder and adapter fuse into one
@@ -299,13 +255,12 @@ ONNX graph; the vocoder is a second graph whose Vocos "same"-padding ISTFT runs 
 (there is no ONNX `irfft`).
 
 Like `voicefixer` it is **generative**: the detail it restores is invented, not recovered,
-so SNR against a clean reference is the wrong yardstick and it is absent from the table
-above. It works over a fixed **8 s window** slid with a 4 s hop and 2 s-trimmed overlap-add,
+so SNR against a clean reference is the wrong yardstick for it. It works over a fixed **8 s window** slid with a 4 s hop and 2 s-trimmed overlap-add,
 exactly as upstream's `inference_long.py`.
 
 At 1.7 GB (a single fp32 graph for the WavLM encoder + adapter, plus a 455 MB vocoder) it is
 the largest engine here. Verified against the upstream torch pipeline on real speech at
-correlation **0.99999988** (~0.6× realtime on CPU).
+correlation **0.99999988**.
 
 ```python
 sr = load_sr("unipase")                    # fp32, 1.7 GB + 455 MB
@@ -341,7 +296,7 @@ load_denoise("metadenoiser")                  # dns64, 33.5M params
 load_denoise("metadenoiser", model="dns48")   # 18.9M, roughly half the size
 ```
 
-**Its weights are CC-BY-NC-4.0** — research and non-commercial use only. That covers the
+**Its weights are CC-BY-NC-4.0**: research and non-commercial use only. That covers the
 model, not audio processed with it. Every other denoiser here is MIT or Apache-2.0, so
 choose this one deliberately.
 
@@ -442,3 +397,7 @@ wide, _ = load_sr("lavasr").upscale(clean, rate)
 
 The restoration engines (`sidon`, `callenhancer`) already denoise as part of resynthesis,
 so they do not need a separate denoise pass.
+
+---
+
+[← Prev](index.md) · [Home](index.md) · [Next →](engines.md)

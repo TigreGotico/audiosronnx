@@ -1,4 +1,11 @@
 # Conversion
+<!-- agent-hint
+covers: how the ONNX graphs are made and checked against upstream
+source: conversion/
+generated: no
+verify: test -d conversion
+see: docs/index.md
+-->
 
 Weights are exported from the upstream PyTorch releases, validated, and published to the
 Hugging Face Hub pinned by revision. The scripts live in [`../conversion/`](../conversion)
@@ -114,9 +121,12 @@ inferring.
 ## Checkpoints are not interchangeable
 
 Where a project publishes several checkpoints, they can differ more than the architecture
-does. MP-SENet's DNS Challenge checkpoint recovers **+4.8 / +8.9 / +11.7 dB** on broadband
-noise where its VoiceBank+DEMAND checkpoint manages **+1.5 / +2.0 / +4.1 dB**. Both are
-published, and `dns` is the default.
+does. MP-SENet publishes a DNS Challenge checkpoint and a VoiceBank+DEMAND checkpoint, and
+`dns` is the default.
 
 Measure each checkpoint rather than taking the one the paper's headline number was reported
 on.
+
+---
+
+[← Prev](custom-engines.md) · [Home](index.md) · [Next →](not-shipped.md)

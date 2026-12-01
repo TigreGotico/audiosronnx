@@ -1,29 +1,38 @@
 # Bandwidth-extension engines
+<!-- agent-hint
+covers: every bandwidth-extension engine, the measured board, precision
+source: audiosronnx/engines/, audiosronnx/api.py, benchmarks/results/published/
+generated: the table between the benchmark markers (benchmarks/render.py)
+verify: python3 -c "import audiosronnx as a;t=open('docs/engines.md').read();m=[e for e in a.available_models() if e not in a.available_denoisers() and '## '+e not in t];print(m);assert not m"
+see: docs/index.md
+-->
 
 Every engine here takes narrowband or low-fidelity speech and produces **48 kHz** output
 through `load_sr()`. They differ in how much they invent, how much they cost, and whether
 they merely extend the band or resynthesise the speech outright.
 
-| Engine | Input | Size | CPU speed | License |
-|--------|-------|------|-----------|---------|
-| [lavasr](#lavasr) (default) | 8–48 kHz | ~52 MB | ~50× realtime | Apache-2.0 |
-| [novasr](#novasr) | 16 kHz | ~0.2 MB | ~1000× realtime | Apache-2.0 |
-| [flowhigh](#flowhigh) | any | ~200 MB | slow (4 ODE steps) | MIT |
-| [hifiganbwe](#hifiganbwe) | any | ~4 MB | fast | MIT |
-| [apbwe](#apbwe) | any (12 kHz band) | ~120 MB | moderate | MIT |
-| [sidon](#sidon) | 16 kHz | ~410 MB | ~0.6× realtime | MIT |
-| [callenhancer](#callenhancer) | 8–16 kHz | ~3 GB fp32 / ~1.3 GB int8 | ~0.3–0.4× realtime | CC-BY-NC-4.0 |
+| Engine | Input | Size | License |
+|--------|-------|------|---------|
+| [lavasr](#lavasr) (default) | 8–48 kHz | ~52 MB | Apache-2.0 |
+| [novasr](#novasr) | 16 kHz | ~0.2 MB | Apache-2.0 |
+| [flowhigh](#flowhigh) | any | ~200 MB | MIT |
+| [hifiganbwe](#hifiganbwe) | any | ~4 MB | MIT |
+| [apbwe](#apbwe) | any (12 kHz band) | ~120 MB | MIT |
+| [sidon](#sidon) | 16 kHz | ~410 MB | MIT |
+| [callenhancer](#callenhancer) | 8–16 kHz | ~3 GB fp32 / ~1.3 GB int8 | CC-BY-NC-4.0 |
+
+The [measured board](#measured-board) gives the speed (RTF) of each engine it scores.
 
 ## Choosing
 
-- **General purpose** — `lavasr`. It accepts any rate from 8 to 48 kHz, preserves the
-  original low band through a Linkwitz-Riley merge, and runs far faster than realtime.
-- **Tight footprint** — `novasr` at ~0.2 MB, or `hifiganbwe` at ~4 MB.
-- **Best spectral accuracy** — `apbwe`.
-- **Damaged, not merely narrowband** — `sidon` or `callenhancer`. These *resynthesise*
+- **General purpose**: `lavasr`. It accepts any rate from 8 to 48 kHz, preserves the
+  original low band through a Linkwitz-Riley merge.
+- **Tight footprint**: `novasr` at ~0.2 MB, or `hifiganbwe` at ~4 MB.
+- **Best spectral accuracy**: `apbwe`.
+- **Damaged, not only narrowband**: `sidon` or `callenhancer`. These *resynthesise*
   speech rather than extend its band, which fixes codec artefacts and noise that a
   bandwidth extender cannot, at a much higher cost.
-- **Telephony specifically** — `callenhancer`, trained on G.711/GSM call audio.
+- **Telephony specifically**: `callenhancer`, trained on G.711/GSM call audio.
 
 A restoration engine reconstructs the signal, so its output is **enhanced-real**, not
 ground truth. That is fine as an acoustic-model target and fine for listening; treat any
@@ -66,8 +75,8 @@ runs in numpy/scipy.
 sr = load_sr("lavasr", denoise=True, cutoff_hz=6000)
 ```
 
-- `denoise` (bool) — run the UL-UNAS denoiser before extension.
-- `cutoff_hz` (int) — crossover for the spectral merge.
+- `denoise` (bool): run the UL-UNAS denoiser before extension.
+- `cutoff_hz` (int): crossover for the spectral merge.
 
 ## novasr
 
@@ -101,10 +110,10 @@ sr = load_sr("flowhigh", seed=None)    # upstream's non-reproducible sampling
 sr = load_sr("flowhigh", merge=False)  # return the vocoder output unmerged
 ```
 
-- `steps` — Euler steps (default 4, upstream's setting). Cost scales linearly.
-- `seed` — the sampler starts from `mel(cond) + eps`. Upstream draws `eps` freshly each
+- `steps`: Euler steps (default 4, upstream's setting). Cost scales linearly.
+- `seed`: the sampler starts from `mel(cond) + eps`. Upstream draws `eps` freshly each
   run, so its output is not reproducible; this engine seeds it by default.
-- `merge` — keep the input's own low band and take only the reconstructed high band, the
+- `merge`: keep the input's own low band and take only the reconstructed high band, the
   same idea as lavasr's spectral merge. On by default.
 
 It is generative, so it *invents* the high band rather than estimating it: expect plausible
@@ -119,7 +128,8 @@ predictor, LoRA-adapted to denoise SSL representations, feeds a DAC vocoder that
 resynthesises clean 48 kHz audio from degraded 16 kHz input. The SeamlessM4T log-mel
 front-end runs in numpy; the feature extractor ships int8-quantized.
 
-At roughly 0.6× realtime on CPU it suits offline dataset work rather than interactive use.
+It is slower than the bandwidth extenders, so it suits offline dataset work rather than
+interactive use.
 
 ## callenhancer
 
@@ -134,12 +144,12 @@ sr = load_sr("callenhancer", precision="int8")   # ~4x smaller, audibly lossy
 sr = load_sr("callenhancer", chunk_seconds=60)   # window very long calls
 ```
 
-- `precision` — `"fp32"` (default) or `"int8"`. See [Precision](#precision).
-- `chunk_seconds` — `0` (default) runs one length-invariant pass. A positive value windows
+- `precision`: `"fp32"` (default) or `"int8"`. See [Precision](#precision).
+- `chunk_seconds`: `0` (default) runs one length-invariant pass. A positive value windows
   the audio with a 2 s crossfaded overlap, trading a little seam overhead for much lower
   peak memory on long calls, since attention is O(T²).
 
-The ONNX weights are **CC-BY-NC-4.0** — that covers the model, not audio restored with it.
+The ONNX weights are **CC-BY-NC-4.0**: that covers the model, not audio restored with it.
 
 ## Precision
 
@@ -167,3 +177,7 @@ hifiganbwe from [brentspell/hifi-gan-bwe](https://github.com/brentspell/hifi-gan
 from [sarulab-speech/Sidon](https://github.com/sarulab-speech/Sidon) (MIT); callenhancer
 from [Scicom-intl/CallEnhancer](https://huggingface.co/Scicom-intl/CallEnhancer)
 (CC-BY-NC-4.0).
+
+---
+
+[← Prev](denoising.md) · [Home](index.md) · [Next →](api.md)

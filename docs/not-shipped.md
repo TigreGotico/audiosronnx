@@ -1,4 +1,11 @@
 # Evaluated but not shipped
+<!-- agent-hint
+covers: models that were checked and refused, and the reason for each
+source: conversion/, upstream repositories
+generated: no
+verify: grep -q '^| ' docs/not-shipped.md
+see: docs/index.md
+-->
 
 An engine ships when it meets four conditions: it exports to a **single static ONNX graph**,
 it runs on CPU through onnxruntime, it carries a **permissive license**, and its output is
@@ -45,7 +52,7 @@ architectural objection on this list has survived being tested.
 | Model | License | Blocker |
 |-------|---------|---------|
 | [RNNoise](https://github.com/xiph/rnnoise) | BSD-3-Clause | Ships as a hand-written C inference engine, not a trained graph in an exportable framework. Reproducing it would mean retraining an equivalent network. Useful as a reference architecture. |
-| [Fast-ULCNet](https://github.com/narrietal/Fast-ULCNet) | MIT | The repository publishes the **architecture only** — PyTorch and TensorFlow model definitions and a FastGRNN package, with no trained checkpoint anywhere in the tree. There is nothing to export without training it. |
+| [Fast-ULCNet](https://github.com/narrietal/Fast-ULCNet) | MIT | The repository publishes the **architecture only**: PyTorch and TensorFlow model definitions and a FastGRNN package, with no trained checkpoint anywhere in the tree. There is nothing to export without training it. |
 
 Neither is a licensing or tracing problem: in both cases no trained graph exists to convert.
 
@@ -100,7 +107,7 @@ applied through `unfold` and `einsum`. Tested directly, that is **wrong**: the `
 `einsum` path traces through cleanly — both have ONNX equivalents.
 
 Exporting an `LVCBlock` does fail, but on `"ONNX export of convolution for kernel of
-unknown shape"` — the **same pattern already solved for BigVGAN's alias-free resamplers**
+unknown shape"`: the **same pattern already solved for BigVGAN's alias-free resamplers**
 in the `flowhigh` engine, where a kernel built from an input's shape at call time is
 materialised as a buffer instead. It is a tracing artefact with a known fix, not an
 architectural limit.
@@ -129,32 +136,32 @@ restructuring rather than an operator rewrite, and the reason it is not done her
 
 Patterns worth checking before investing in a candidate:
 
-- **Iterative samplers** — diffusion and flow-matching models evaluate a network many
+- **Iterative samplers**: diffusion and flow-matching models evaluate a network many
   times per utterance. There is no static graph to export.
-- **Location-variable convolutions** — kernels predicted per position and applied through
+- **Location-variable convolutions**: kernels predicted per position and applied through
   `unfold`/`einsum` (LVCNet, UnivNet) do not fold into fixed operators.
-- **`torch.stft` inside the model** — exports unreliably. A *Fourier-kernel `Conv1d`* is a
+- **`torch.stft` inside the model**: exports unreliably. A *Fourier-kernel `Conv1d`* is a
   different matter and exports cleanly; `frcrn` ships on exactly that basis.
-- **Unlicensed weights** — a permissive code license does not cover a checkpoint published
+- **Unlicensed weights**: a permissive code license does not cover a checkpoint published
   without terms.
-- **Runtime-constructed tensors** — `filter.expand(C, -1, -1)`, `torch.eye`, and similar
+- **Runtime-constructed tensors**: `filter.expand(C, -1, -1)`, `torch.eye`, and similar
   build a tensor from an input's shape at call time. The tracer then sees an operand of
   unknown shape. Where the value is fixed per layer, materialising it as a buffer fixes the
   export and is bit-for-bit equivalent.
-- **Unsupported ops with exact equivalents** — `torch.complex` has no ONNX operator, but
+- **Unsupported ops with exact equivalents**: `torch.complex` has no ONNX operator, but
   `angle(complex(re, im))` is `atan2(im, re)`. `EyeLike(bool)` has no onnxruntime kernel,
   but an arange equality builds the same mask. These look like blockers and are not.
-- **Sequence-length specialisation** — separate from constant folding. Group/chunked
+- **Sequence-length specialisation**: separate from constant folding. Group/chunked
   attention (`mossformergan`) and Python-computed padding (`metadenoiser`) both capture the
   traced length. Always sweep several lengths against the PyTorch module rather than
   checking one. Where it cannot be removed, export at a fixed window and slide it.
-- **The transform inside the model** — a model whose own ``forward`` calls ``torch.stft``
+- **The transform inside the model**: a model whose own ``forward`` calls ``torch.stft``
   needs splitting at that boundary before it can export well. This is restructuring, not an
   operator rewrite, and is what currently holds back NU-Wave2.
-- **Export memory** — tracing attention at a long fixed window can simply run out of
+- **Export memory**: tracing attention at a long fixed window can simply run out of
   memory and die without a useful message. `mossformergan` failed silently at 1601 frames
   and exports comfortably at 401.
-- **Dropped inputs are not always a bug** — an exported graph can declare fewer inputs than
+- **Dropped inputs are not always a bug**: an exported graph can declare fewer inputs than
   the module took. `voicefixer`'s analysis stage loses its `sp` argument, and that is
   correct: zeroing or scaling `sp` changes the module's output by exactly zero, so the
   tracer was right to drop it. Verify by perturbing the argument before concluding
@@ -163,3 +170,7 @@ Patterns worth checking before investing in a candidate:
   2.3e-04 on speech — the same graph. Noise is out of domain for a speech model and drives
   it into a regime where float error through a deep network amplifies. Judge relative
   error and correlation, not an absolute figure against an unrepresentative input.
+
+---
+
+[← Prev](conversion.md) · [Home](index.md)

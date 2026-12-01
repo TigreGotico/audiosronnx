@@ -1,4 +1,11 @@
 # API reference
+<!-- agent-hint
+covers: the public API: load_sr, load_denoise, the model contracts, the registry
+source: audiosronnx/__init__.py, audiosronnx/api.py, audiosronnx/base.py
+generated: no
+verify: python3 -c "import audiosronnx as a;t=open('docs/api.md').read();m=[n for n in a.__all__ if n!='__version__' and n not in t];print(m);assert not m"
+see: docs/index.md
+-->
 
 Two entry points, one per job. Both return an object with array, file and directory
 methods; the array form is the primitive and the others are built on it.
@@ -24,7 +31,7 @@ load_sr(engine="lavasr", *, providers=None, cache_dir=None, revision=None, **eng
 | `upscale(audio, sample_rate=None)` | `(np.ndarray float32 mono, 48000)` |
 | `upscale_file(in_path, out_path)` | `out_path` |
 | `upscale_dir(in_dir, out_dir, *, pattern=None)` | list of written paths |
-| `sample_rate` | output rate (always 48000) |
+| `sample_rate` | output rate (always 48000, the constant `OUTPUT_SAMPLE_RATE`) |
 
 `audio` is a path, raw `int16` PCM bytes, or a numpy array. `sample_rate` is required for
 arrays and bytes, and ignored for paths.
@@ -77,3 +84,7 @@ ENGINE_REGISTRY         # dict of alias -> EngineEntry
 - **Models download on first use** to `~/.local/share/audiosronnx` (or `$XDG_DATA_HOME`),
   pinned by revision.
 - **Sessions are created lazily**, on the first call rather than at construction.
+
+---
+
+[← Prev](engines.md) · [Home](index.md) · [Next →](cli.md)

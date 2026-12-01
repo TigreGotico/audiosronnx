@@ -1,4 +1,11 @@
 # Command line
+<!-- agent-hint
+covers: every subcommand of the audiosronnx command
+source: audiosronnx/cli.py
+generated: no
+verify: for c in list probe upscale upscale-dir denoise denoise-dir; do grep -q "audiosronnx $c" docs/cli.md || exit 1; done
+see: docs/index.md
+-->
 
 ```bash
 audiosronnx list                    # every engine, grouped by job
@@ -56,3 +63,7 @@ consume the list:
 ```bash
 audiosronnx denoise-dir raw/ clean/ 2>/dev/null | wc -l
 ```
+
+---
+
+[← Prev](api.md) · [Home](index.md) · [Next →](custom-engines.md)
