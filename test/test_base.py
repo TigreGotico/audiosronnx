@@ -73,6 +73,15 @@ def test_upscale_dir(tmp_path, speech16k_path, speech8k_path):
         assert sr == 48000
 
 
+def test_upscale_dir_skips_m4a(tmp_path, speech16k_path):
+    in_dir = tmp_path / "in"
+    in_dir.mkdir()
+    (in_dir / "clip.wav").write_bytes(open(speech16k_path, "rb").read())
+    (in_dir / "clip.m4a").write_bytes(b"not decodable")
+    written = DummySR().upscale_dir(str(in_dir), str(tmp_path / "out"))
+    assert [os.path.basename(p) for p in written] == ["clip.wav"]
+
+
 def test_sample_rate_property():
     assert DummySR().sample_rate == 48000
 

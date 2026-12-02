@@ -1,6 +1,6 @@
 """NovaSR adapter for audiosronnx.
 
-NovaSR (``YatharthS/NovaSR``, Apache-2.0) is a tiny (~52 KB) conv1d / BigVGAN-snake
+NovaSR (``YatharthS/NovaSR``, Apache-2.0) is a tiny (~229 KB) conv1d / BigVGAN-snake
 generator that upsamples 16 kHz speech to 48 kHz in a single time-domain pass. There
 is no spectral front-end: the whole model is one ONNX graph that maps a 16 kHz
 waveform ``[1, 1, T]`` to a 48 kHz waveform ``[1, 1, 3T]``.
@@ -87,7 +87,7 @@ register_engine(
         alias="novasr",
         adapter_class=NovaSRAdapter,
         description=(
-            "NovaSR: ~52 KB conv1d/BigVGAN-snake generator, 16 kHz -> 48 kHz in a "
+            "NovaSR: ~229 KB conv1d/BigVGAN-snake generator, 16 kHz -> 48 kHz in a "
             "single time-domain pass. Extremely fast and light, lower fidelity than "
             "LavaSR. ONNX from AudioSRonnx/novasr."
         ),

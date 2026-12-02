@@ -27,7 +27,7 @@ from .audio import AudioLike, load_audio, write_wav
 #: Every super-resolution engine here produces 48 kHz output.
 OUTPUT_SAMPLE_RATE = 48000
 
-_AUDIO_EXTS = (".wav", ".flac", ".ogg", ".mp3", ".opus", ".m4a")
+_AUDIO_EXTS = (".wav", ".flac", ".ogg", ".mp3", ".opus")
 
 
 # --------------------------------------------------------------------------- #
