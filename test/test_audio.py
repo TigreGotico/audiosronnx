@@ -133,3 +133,12 @@ def test_stereo_int16_one_channel_scaled():
     assert out.shape == s.shape
     assert float(np.abs(out).max()) <= 1.0
     assert np.allclose(out, to_float32_mono(s), atol=1e-3)
+
+
+def test_stereo_float_downmix_values():
+    x = (np.random.default_rng(0).standard_normal((1000, 2)) * 0.3)
+    x32 = x.astype(np.float32)
+    assert np.array_equal(to_float32_mono(x32), x32.mean(axis=1))
+    out = to_float32_mono(x)
+    assert out.dtype == np.float32
+    assert np.allclose(out, x.mean(axis=1), atol=1e-6, rtol=0)
