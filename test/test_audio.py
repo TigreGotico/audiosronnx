@@ -113,3 +113,32 @@ def test_resample_surfaces_scipy_runtime_error(monkeypatch):
     monkeypatch.setattr(scipy.signal, "resample_poly", boom)
     with pytest.raises(RuntimeError, match="scipy failed"):
         resample(np.zeros(160, dtype=np.float32), 16000, 48000)
+
+
+def _sine_int16():
+    return (16384 * np.sin(np.arange(16000) * 0.05)).astype(np.int16)
+
+
+def test_stereo_int16_scaled_like_mono():
+    s = _sine_int16()
+    stereo = to_float32_mono(np.stack([s, s], axis=1))
+    mono = to_float32_mono(s)
+    assert float(np.abs(stereo).max()) <= 1.0
+    assert np.allclose(stereo, mono, atol=1e-6)
+
+
+def test_stereo_int16_one_channel_scaled():
+    s = _sine_int16()
+    out = to_float32_mono(s[:, None])
+    assert out.shape == s.shape
+    assert float(np.abs(out).max()) <= 1.0
+    assert np.allclose(out, to_float32_mono(s), atol=1e-3)
+
+
+def test_stereo_float_downmix_values():
+    x = (np.random.default_rng(0).standard_normal((1000, 2)) * 0.3)
+    x32 = x.astype(np.float32)
+    assert np.array_equal(to_float32_mono(x32), x32.mean(axis=1))
+    out = to_float32_mono(x)
+    assert out.dtype == np.float32
+    assert np.allclose(out, x.mean(axis=1), atol=1e-6, rtol=0)
