@@ -30,9 +30,7 @@ def to_float32_mono(audio: Union[bytes, bytearray, memoryview, np.ndarray]) -> n
         raise TypeError(f"audio must be bytes or np.ndarray, got {type(audio).__name__}")
 
     arr = audio
-    if arr.ndim == 2:
-        arr = arr.mean(axis=1)
-    elif arr.ndim > 2:
+    if arr.ndim > 2:
         raise ValueError(f"audio array must be 1-D or 2-D, got {arr.ndim}-D")
 
     if arr.dtype == np.float32:
@@ -47,6 +45,10 @@ def to_float32_mono(audio: Union[bytes, bytearray, memoryview, np.ndarray]) -> n
         out = (arr.astype(np.float32) - 128.0) / 128.0
     else:
         raise TypeError(f"unsupported audio dtype: {arr.dtype}")
+
+    if out.ndim == 2:
+        # downmix after scaling so integer PCM is normalised per its own dtype
+        out = out.mean(axis=1)
 
     return np.ascontiguousarray(out, dtype=np.float32)
 
