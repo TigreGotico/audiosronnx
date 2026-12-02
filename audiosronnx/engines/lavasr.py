@@ -193,12 +193,14 @@ def _stft(wave: np.ndarray, sr: int, n_fft: int, hop: int) -> np.ndarray:
         wave, fs=sr, window="hann", nperseg=n_fft, noverlap=n_fft - hop,
         nfft=n_fft, boundary="zeros", padded=True, return_onesided=True,
     )
-    return spec.astype(np.complex64)
+    # scipy divides by the window sum; the graphs expect the torch.stft scale.
+    return (spec * signal.get_window("hann", n_fft).sum()).astype(np.complex64)
 
 
 def _istft(spec, sr, n_fft, hop, target_len=None):
     from scipy import signal
 
+    spec = spec / signal.get_window("hann", n_fft).sum()
     _, wav = signal.istft(
         spec, fs=sr, window="hann", nperseg=n_fft, noverlap=n_fft - hop,
         nfft=n_fft, input_onesided=True, boundary=True,
