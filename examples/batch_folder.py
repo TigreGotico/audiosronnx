@@ -4,7 +4,7 @@
     python examples/batch_folder.py raw/ clean/ --job denoise
     python examples/batch_folder.py raw/ wide/  --job upscale --engine novasr
 
-Reads .wav/.flac/.ogg/.mp3/.opus/.m4a and writes .wav.
+Reads .wav/.flac/.ogg/.mp3/.opus and writes .wav.
 """
 import argparse
 import time
@@ -12,7 +12,7 @@ from pathlib import Path
 
 from audiosronnx import load_denoise, load_sr
 
-AUDIO_EXTS = (".wav", ".flac", ".ogg", ".mp3", ".opus", ".m4a")
+AUDIO_EXTS = (".wav", ".flac", ".ogg", ".mp3", ".opus")
 
 
 def main() -> None:

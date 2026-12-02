@@ -74,7 +74,7 @@ def load_denoise(
     """Load a denoise / enhance engine behind the unified :class:`Denoiser` API.
 
     Args:
-        engine: registry alias (``"deepfilternet"`` (default), ``"frcrn"``, …).
+        engine: registry alias (``"dpdfnet"`` (default), ``"frcrn"``, …).
         providers: onnxruntime execution providers (default CPU).
         cache_dir: override the model download cache directory.
         revision: pin a HuggingFace revision for the model weights.

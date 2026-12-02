@@ -56,7 +56,7 @@ audiosronnx upscale clean_8k.wav final_48k.wav --engine lavasr
 
 ## Directory processing
 
-`upscale-dir` and `denoise-dir` read `.wav`, `.flac`, `.ogg`, `.mp3`, `.opus` and `.m4a`,
+`upscale-dir` and `denoise-dir` read `.wav`, `.flac`, `.ogg`, `.mp3` and `.opus`,
 and write `.wav`. Written paths go to stdout and the summary to stderr, so a pipeline can
 consume the list:
 
