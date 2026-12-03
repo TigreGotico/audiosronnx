@@ -1,0 +1,389 @@
+# Denoising
+<!-- agent-hint
+covers: every denoise engine, the measured board, how to choose one
+source: audiosronnx/engines/, audiosronnx/api.py, benchmarks/results/published/
+generated: the tables between the benchmark markers (benchmarks/render.py)
+verify: python3 -c "import re,audiosronnx as a;t=open('docs/denoising.md').read();m=[d for d in a.available_denoisers() if '## '+d not in t];print(m);assert not m"
+see: docs/index.md
+-->
+
+A denoiser removes background noise and **preserves the sample rate**. That makes it a
+different job from bandwidth extension, and it lives behind its own entry point:
+
+```python
+from audiosronnx import load_denoise
+
+dn = load_denoise("dpdfnet")
+clean, rate = dn.denoise("noisy_call.wav")
+
+dn.denoise_file("in.wav", "clean.wav")
+dn.denoise_dir("clips_in/", "clips_out/")
+```
+
+`load_denoise()` rejects a bandwidth-extension engine, so a bandwidth extender cannot be
+loaded as a denoiser by accident.
+
+| Engine | Rate | License | Notes |
+|--------|------|---------|-------|
+| [dpdfnet](#dpdfnet) (default) | 8 / 16 / **48 kHz** | Apache-2.0 | streaming, 8 variants, no extra deps |
+| [mossformer2](#mossformer2) | **48 kHz** | Apache-2.0 | fullband |
+| [frcrn](#frcrn) | 16 kHz | Apache-2.0 | complex mask, two stacked UNets |
+| [mpsenet](#mpsenet) | 16 kHz | MIT | parallel magnitude + phase |
+| [gtcrn](#gtcrn) | 16 kHz | MIT | ultra-light, on-device |
+| [cmgan](#cmgan) | 16 kHz | MIT | conformer metric-GAN |
+| [metadenoiser](#metadenoiser) | 16 kHz | **CC-BY-NC-4.0** | time-domain Demucs; non-commercial weights |
+| [mossformergan](#mossformergan) | 16 kHz | Apache-2.0 | MossFormer metric-GAN |
+| [voicefixer](#voicefixer) | 44.1 kHz | MIT | general *restoration*, not denoising alone |
+| [voiceisolator](#voiceisolator) | 16 kHz | **other** | keeps one speaker, removes other voices; streaming |
+| [unipase](#unipase) | 16 kHz | MIT | *universal enhancement*: noise + reverb, generative WavLM |
+| [deepfilternet](#deepfilternet) | 48 kHz | MIT | needs the `deepfilternet` extra |
+
+The board below gives the measured size of each engine it scores.
+
+## Measured board
+
+Every denoiser is scored on the first `--limit` paired files of the **VoiceBank+DEMAND**
+test set — real recorded noise, the same files for every engine. The published board
+(`benchmarks/results/published/denoise.summary.json`) holds 4 files and 2 engines
+(`dpdfnet`, `gtcrn`), scored with the `speechonnxmetrics` library.
+The board is reproducible: `python -m benchmarks.run --kind denoise` regenerates it,
+and `benchmarks/render.py` writes the table below. **DNSMOS OVRL** (a no-reference
+perceptual MOS) is the headline; SI-SDR and STOI report waveform fidelity against the
+clean reference. Read the two together — a metric-GAN can raise perceptual MOS while
+moving the waveform away from the reference, and only the pair reveals that.
+
+<!-- benchmark:denoise:start -->
+
+_**Provisional — full run pending.** Smoke subset only._ Scored with `speechonnxmetrics`; dataset `JacobLinCool/VoiceBank-DEMAND-16k`, rev `4497db342d`, seed 1234, 4 files, 2026-07-23.
+
+| Engine | DNSMOS | SIG | SI-SDR | STOI | Spk-sim | RTF | Size | License |
+|---|---|---|---|---|---|---|---|---|
+| **dpdfnet** — SOTA (measured) | 3.398 | 3.589 | 20.374 | 0.933 | 0.936 | 1.530× | 10.5 MB | Apache-2.0 |
+| **gtcrn** | 3.173 | 3.477 | 12.754 | 0.934 | 0.962 | 0.312× | 536 KB | MIT |
+
+Higher is better except columns marked ↓. Non-reference MOS (DNSMOS, SIGMOS) scores the output alone; intrusive columns compare against the clean reference. `Spk-sim` is speaker-embedding cosine — a low value flags an engine that resynthesised a different-sounding voice.
+
+<!-- benchmark:denoise:end -->
+
+The restoration engine `voicefixer` also runs on a compound-degradation board (noise +
+reverb + band loss stacked), where it is scored as a holistic restorer rather than a
+plain denoiser:
+
+<!-- benchmark:enhance:start -->
+
+_**Provisional — full run pending.** Smoke subset only._ Scored with `speechonnxmetrics`; dataset `sanchit-gandhi/vctk`, rev `73ef4ee7d4`, seed 1234, 2 files, 2026-07-23.
+
+| Engine | DNSMOS | SIGMOS | STOI | MCD↓ | Spk-sim | RTF | Size | License |
+|---|---|---|---|---|---|---|---|---|
+| **voicefixer** — SOTA (measured) | 2.850 | 2.585 | 0.622 | 10.634 | 0.471 | 2.575× | 415.4 MB | MIT |
+
+Higher is better except columns marked ↓. Non-reference MOS (DNSMOS, SIGMOS) scores the output alone; intrusive columns compare against the clean reference. `Spk-sim` is speaker-embedding cosine — a low value flags an engine that resynthesised a different-sounding voice.
+
+<!-- benchmark:enhance:end -->
+
+## Recommendations
+
+If you only read one line: **use `dpdfnet`**. It needs no optional dependencies, covers
+8/16/48 kHz, and is among the strongest measured here.
+
+| If you want… | Use | Why |
+|---|---|---|
+| a sensible default | **dpdfnet** | no extra deps, all three rates, top-tier measured gain |
+| the best fullband quality | **mossformer2** | strongest 48 kHz; keeps content above 8 kHz |
+| a metric-GAN with an attention backbone | **mossformergan** | optimises a perceptual metric |
+| a small footprint | **gtcrn** | ultra-light, on-device (536 KB on the board) |
+| a *spectral* model that predicts phase | **mpsenet** | predicts magnitude and phase in parallel |
+| a time-domain model | **metadenoiser** | the only waveform-domain option — fails differently |
+| several defects at once | **voicefixer** | restoration, not denoising: noise + reverb + clipping + band loss |
+| to reproduce published results | **frcrn**, **cmgan**, **mpsenet (`vb`)** | these are the checkpoints those numbers came from |
+| a recording damaged several ways at once | **voicefixer** | restores noise, reverb, clipping and band loss together |
+| to remove other voices, not only noise | **voiceisolator** | target-speaker extraction, enrolled live or from a clip |
+| noise + reverb, SSL-model quality, size no object | **unipase** | generative WavLM enhancement; 16 kHz |
+
+Engines are kept even when something else beats them, so a result can be reproduced or an
+architecture compared. `cmgan` stays because a conformer metric-GAN is a distinct thing to
+be able to run.
+
+**Licensing is yours to judge.** `metadenoiser` is CC-BY-NC-4.0. `voiceisolator` declares
+"other" upstream and publishes no license text. Everything else here is MIT or Apache-2.0. The restriction covers the weights, not audio processed with them.
+`audiosronnx list` reports the license of every engine.
+
+## Choosing
+
+**Start with `dpdfnet`.** It is the default, needs no optional dependencies, covers 8, 16
+and 48 kHz, and is among the strongest measured here.
+
+Then adjust:
+
+- **Fullband source (48 kHz) and quality matters most**: `mossformer2`. It is the only
+  engine besides dpdfnet and deepfilternet that keeps content above 8 kHz, and the
+  strongest of those.
+- **Footprint is the constraint**: `gtcrn`, or `mpsenet` if you want a full spectral model.
+- **Reproducing published benchmarks**: `frcrn`, `cmgan` or `mpsenet` (`vb`).
+- **Already depend on `libdf`**: `deepfilternet`.
+
+## dpdfnet
+
+DPDFNet (Ceva), *Dual-Path RNN-based DeepFilterNet*, built on DeepFilterNet2. The whole
+enhancement stage is one **stateful** ONNX graph consuming a single STFT frame at a time,
+so only a Vorbis-windowed STFT/ISTFT runs outside it, in numpy. It needs no `libdf` wheel,
+and is the only engine here with 8 kHz and 16 kHz variants alongside 48 kHz.
+
+```python
+load_denoise("dpdfnet", model="dpdfnet8")        # 16 kHz, highest quality
+load_denoise("dpdfnet", model="dpdfnet2_8khz")   # narrowband telephony
+load_denoise("dpdfnet", attn_limit_db=12)        # keep a natural noise floor
+```
+
+| `model` | Rate | Notes |
+|---------|------|-------|
+| `dpdfnet2_48khz` (default) | 48 kHz | balanced, fullband |
+| `dpdfnet8_48khz` | 48 kHz | highest quality, more compute |
+| `baseline` | 16 kHz | fastest, lowest compute |
+| `dpdfnet2` / `dpdfnet4` / `dpdfnet8` | 16 kHz | increasing quality |
+| `dpdfnet2_8khz` / `dpdfnet8_8khz` | 8 kHz | narrowband |
+
+`attn_limit_db` caps how much the model may attenuate, blending the noisy spectrum back
+in. Aggressive gating can sound unnatural on speech pauses; a finite value such as 12
+leaves a residual floor.
+
+The adapter is checked against the upstream reference implementation.
+
+## mossformer2
+
+MossFormer2 (Alibaba / ClearerVoice-Studio): a hybrid transformer and recurrent mask
+predictor that works at **48 kHz**. The graph predicts a mask from 60 Kaldi mel bins plus
+their first and second deltas; that front-end, the mask application and the STFT/ISTFT all
+run in numpy.
+
+```python
+load_denoise("mossformer2", dither=1.0)   # match upstream's stochastic front-end
+```
+
+`dither` defaults to `0` so the engine is deterministic. Upstream uses `1.0`, which moves
+the output by a small random amount.
+
+It is checked against the upstream pipeline.
+
+## frcrn
+
+FRCRN (Alibaba / ClearerVoice-Studio): a complex-mask denoiser built from two stacked UNets
+with frequency-recurrent layers.
+
+Unlike the others it is not a streaming graph: its `ConvSTFT`/`ConviSTFT` are
+Fourier-kernel convolutions, so the whole model is a single waveform-to-waveform graph.
+It is checked against the upstream pipeline.
+
+## mpsenet
+
+MP-SENet (Lu et al., same authors as `apbwe`): predicts the **magnitude and phase spectra
+in parallel**, rather than masking magnitudes and reusing the noisy phase.
+
+```python
+load_denoise("mpsenet")               # dns checkpoint (default)
+load_denoise("mpsenet", model="vb")   # VoiceBank+DEMAND checkpoint
+```
+
+The two upstream checkpoints are **not** interchangeable: the VoiceBank+DEMAND checkpoint
+is trained on one noise set only. Use `vb` only to reproduce the published VoiceBank PESQ
+figures.
+
+## gtcrn
+
+GTCRN (Rong et al.): an ultra-light 16 kHz denoiser for on-device use. A single stateful graph
+threading three recurrent caches per frame, with the ERB filterbank and subband features
+inside the graph.
+
+It denoises less aggressively than dpdfnet. The trade is size, not quality parity; reach
+for it when footprint is the binding constraint.
+
+## cmgan
+
+CMGAN (Cao et al.): a conformer-based **metric GAN**. A dense encoder feeds four two-stage
+conformer blocks attending along time and frequency in turn; two decoders emit a magnitude
+mask plus a complex residual, so it corrects phase rather than reusing the noisy phase. It
+is the only conformer engine here.
+
+Being a *metric* GAN it optimises PESQ, and that objective can diverge from waveform
+fidelity. Reach for cmgan when you want a conformer metric-GAN specifically, or to
+reproduce its published results. Otherwise, start with another engine.
+
+## mossformergan
+
+MossFormerGAN (Alibaba / ClearerVoice-Studio): the MossFormer attention backbone with a
+metric-GAN objective. Like `cmgan` it predicts a masked magnitude plus an
+additive complex residual, so it corrects phase rather than reusing it.
+
+MossFormer's group attention captures the traced sequence length in a reshape, so the graph
+takes a fixed **401-frame** window (~2.5 s) and the adapter slides it with a crossfaded
+overlap. Upstream's own decode segments long audio for the same reason.
+
+## voicefixer
+
+VoiceFixer (Liu et al.): general speech **restoration** at 44.1 kHz. Where every other
+engine here targets one defect, this is trained to undo noise, reverberation, clipping and
+bandwidth loss *together* — reach for it when a recording is damaged in several ways and you
+do not want to chain three engines.
+
+Two stages, the same shape as `sidon`: a ResUNet predicts a clean log-mel, and a TFGAN
+vocoder resynthesises the waveform. The STFT, the mel projection and the log inverse run in
+numpy.
+
+It is **generative**: it resynthesises speech rather than filtering it, so the detail it
+restores is invented. Treat the output as enhanced-real — fine to listen to and reasonable
+as an acoustic-model target, but not a faithful recovery of what was there. That also means
+SNR against a clean reference is the wrong yardstick for it, so the board scores it on the
+compound-degradation table above.
+
+It has two graphs, and it works over a fixed 5 s window that the adapter slides. It is checked against upstream on real speech.
+
+## unipase
+
+UniPASE (Rong et al., *IEEE TASLP*): **generative universal speech enhancement**: noise
+and reverberation removed in a single feed-forward pass at 16 kHz. Its core is a de-noised
+WavLM-Large (`DeWavLM-Omni`) SSL encoder: the L1 and L24 representations are fused by a
+Vocos adapter and resynthesised by a Vocos vocoder. The encoder and adapter fuse into one
+ONNX graph; the vocoder is a second graph whose Vocos "same"-padding ISTFT runs in numpy
+(there is no ONNX `irfft`).
+
+Like `voicefixer` it is **generative**: the detail it restores is invented, not recovered,
+so SNR against a clean reference is the wrong yardstick for it. It works over a fixed **8 s window** slid with a 4 s hop and 2 s-trimmed overlap-add,
+exactly as upstream's `inference_long.py`.
+
+It has a single fp32 graph for the WavLM encoder and adapter, plus a vocoder graph. It is
+checked against the upstream torch pipeline on real speech.
+
+```python
+dn = load_denoise("unipase")                    # fp32
+dn = load_denoise("unipase", precision="fp16")  # smaller download
+```
+
+An **fp16** variant (`precision="fp16"`) gives a smaller download, keeping the conv front-end and every
+LayerNorm in fp32 and casting only the heavy weight MatMuls. It is a smaller download, **not**
+faster on CPU, because onnxruntime has no native fp16 kernels and up-casts at runtime.
+**int8 is not offered.** A per-layer sensitivity sweep
+(`conversion/export_unipase.py --sweep`) shows that the 24-layer WavLM-Large loses too much
+to dynamic quantization, so no int8 encoder is published. This is the same depth-driven degradation that makes `callenhancer` default to
+fp32.
+
+Upstream's optional packet-loss concealment (PLC) and 48 kHz PostNet bandwidth extension
+are not shipped — PLC needs a data-dependent CNN-output mask that does not trace, and the
+PostNet depends on `espnet2`. Both are candidate follow-ups.
+
+## metadenoiser
+
+Meta's *denoiser* (Defossez et al.): a **causal Demucs** working directly on the waveform —
+a convolutional encoder/decoder around an LSTM bottleneck, with no spectral front-end. It
+is the only time-domain denoiser here; every other one masks or predicts a spectrum, which
+makes it a genuinely different failure mode to have available.
+
+```python
+load_denoise("metadenoiser")                  # dns64
+load_denoise("metadenoiser", model="dns48")   # smaller model
+```
+
+**Its weights are CC-BY-NC-4.0**: research and non-commercial use only. That covers the
+model, not audio processed with it. `voiceisolator` declares "other" upstream, and every
+other denoiser here is MIT or Apache-2.0, so choose this one deliberately.
+
+Demucs bakes its padding arithmetic into the trace, so the graphs take a fixed **10 s
+window** and the adapter slides that window with a crossfaded overlap. It is checked
+against upstream.
+
+## voiceisolator
+
+Scicom's voice isolator (Zolkepli, *The Voice on the Line*, arXiv:2610.35272) keeps **one
+speaker** and removes every other voice as well as the noise. Every other engine here keeps
+all speech, so it is the one to use when the problem is a second person, a TV or a meeting
+room rather than hiss.
+
+```python
+load_denoise("voiceisolator")                          # enrolls live from the input
+load_denoise("voiceisolator", enrollment="caller.wav") # locks onto the voice in a clip
+load_denoise("voiceisolator", model="agent")           # adds the presence gate
+load_denoise("voiceisolator", quantized=True)          # 8-bit graphs
+```
+
+The graphs are the CPU release: a distillation of the large GPU model, a
+frame transformer over the last 10 s plus frame and band LSTMs. It is causal, with 10 ms
+hops and 10 ms of delay.
+
+**Enrollment** decides whose voice survives. By default the speaker vector comes from the
+loudest 3 s of the input heard so far. It is re-made every half second until 15.5 s, then
+fixed. Before 3 s the model runs on its learned "no enrollment" vector. An `enrollment`
+clip of the speaker alone replaces the live rule.
+
+**The `agent` model** adds a presence head. Where the speaker is not talking, the output is
+exact digital silence, so a downstream VAD fires less on other voices. `gate="off"` turns
+it off, and a `"THETA:HOLD:THETA_OFF:KEEP_DB"` string sets it by hand.
+
+**Streaming.** `stream()` returns a stream you `push()` 16 kHz audio into, any amount at a
+time. Output lags input by 160 samples, and `flush()` returns the tail:
+
+```python
+iso = load_denoise("voiceisolator")
+s = iso.stream()
+for chunk in mic_chunks:          # 16 kHz float32
+    play(s.push(chunk))
+play(s.flush())
+```
+
+The numpy side reproduces upstream's reference runtime bit for bit, for both models in fp32
+and int8; the tests check this on 22 s of audio. Upstream's voicebot greeting mode is not included.
+
+**The 555 M model.** The default graphs are the CPU release. The full GPU release
+(`Scicom-intl/voice-isolator`, WavLM-Large made causal beside a wider transformer) is
+exported to ONNX as well:
+
+```python
+load_denoise("voiceisolator", model="large")
+load_denoise("voiceisolator", model="large-agent")   # with the gate
+```
+
+Its step graph takes a fixed block of frames, so a stream emits output in blocks. It is
+slower than realtime on CPU, because it was built for a GPU. Both models are checked against
+upstream's PyTorch streaming step, with and without the gate, past the point where the
+10 s attention rings wrap.
+
+Two cautions. On broadband noise alone, use a denoiser such as `dpdfnet`, because removing
+voices is its job. On a 0 dB mix of a fullband voice and a telephone-band
+voice, it kept the fullband voice even when enrolled on the telephone-band one. The
+enrollment still moved the result toward the enrolled voice.
+
+**License:** the upstream model card declares `license: other` and publishes no license
+text. The terms of the upstream repositories apply. The graphs download from
+`AudioSRonnx/voiceisolator`.
+
+## deepfilternet
+
+DeepFilterNet3 (Schröter et al.): an ERB-band gain mask followed by *deep filtering* — a
+short complex FIR filter per low-frequency bin across neighbouring frames, recovering
+detail a real-valued mask cannot.
+
+It runs as three ONNX graphs, and its STFT/ERB analysis and synthesis come from the `libdf`
+Rust wheel:
+
+```bash
+pip install 'audiosronnx[deepfilternet]'
+```
+
+```python
+load_denoise("deepfilternet", mask_only=True)   # skip deep filtering
+```
+
+## Chaining with bandwidth extension
+
+Denoise **before** upscaling. A bandwidth extender asked to work from noisy input will
+reconstruct a high band from the noise:
+
+```python
+clean, rate = load_denoise("dpdfnet").denoise("noisy_8k.wav")
+wide, _ = load_sr("lavasr").upscale(clean, rate)
+```
+
+The restoration engines (`sidon`, `callenhancer`) already denoise as part of resynthesis,
+so they do not need a separate denoise pass.
+
+---
+
+[← Prev](index.md) · [Home](index.md) · [Next →](engines.md)

@@ -12,7 +12,7 @@ the ``denoiser`` graph is optional and only used with ``denoise=True``.
 
 Input: any sample rate 8-48 kHz (internally processed at 16 kHz). Output: 48 kHz.
 
-ONNX artifacts: ``TigreGotico/audiosronnx-lavasr`` (Apache-2.0).
+ONNX artifacts: ``AudioSRonnx/lavasr`` (Apache-2.0).
 
 References
 ----------
@@ -30,7 +30,7 @@ import numpy as np
 from audiosronnx.base import EngineEntry, SRModel, register_engine
 from audiosronnx.resolver import resolve
 
-_HF_REPO = "TigreGotico/audiosronnx-lavasr"
+_HF_REPO = "AudioSRonnx/lavasr"
 _HF_REVISION = "b3df8a262cf44e59bf84a40b7084f4479ca566b4"
 _BACKBONE = "backbone.onnx"
 _SPEC_HEAD = "spec_head.onnx"
@@ -193,12 +193,14 @@ def _stft(wave: np.ndarray, sr: int, n_fft: int, hop: int) -> np.ndarray:
         wave, fs=sr, window="hann", nperseg=n_fft, noverlap=n_fft - hop,
         nfft=n_fft, boundary="zeros", padded=True, return_onesided=True,
     )
-    return spec.astype(np.complex64)
+    # scipy divides by the window sum; the graphs expect the torch.stft scale.
+    return (spec * signal.get_window("hann", n_fft).sum()).astype(np.complex64)
 
 
 def _istft(spec, sr, n_fft, hop, target_len=None):
     from scipy import signal
 
+    spec = spec / signal.get_window("hann", n_fft).sum()
     _, wav = signal.istft(
         spec, fs=sr, window="hann", nperseg=n_fft, noverlap=n_fft - hop,
         nfft=n_fft, input_onesided=True, boundary=True,
@@ -279,7 +281,7 @@ register_engine(
         description=(
             "LavaSR: Vocos-based bandwidth extension with a Linkwitz-Riley spectral "
             "merge and optional UL-UNAS denoiser. Any input 8-48 kHz -> 48 kHz. "
-            "~52 MB, ~50x realtime on CPU. ONNX from TigreGotico/audiosronnx-lavasr."
+            "~52 MB. ONNX from AudioSRonnx/lavasr."
         ),
         input_sample_rate=0,
         output_sample_rate=_OUT_SR,

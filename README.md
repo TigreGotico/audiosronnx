@@ -1,142 +1,85 @@
 # audiosronnx
+<!-- agent-hint
+covers: what audiosronnx does, how to install it, one example with its output, the engine choice in short, the docs map
+source: pyproject.toml, audiosronnx/__init__.py, audiosronnx/api.py, audiosronnx/cli.py, test/resources/speech8k.wav
+generated: no
+verify: awk '/^```python/{f=1;next}/^```/{f=0}f' README.md | python3 - | diff - <(awk '/^```text/{f=1;next}/^```/{f=0}f' README.md)
+see: docs/index.md
+-->
 
-Pure-ONNX, multi-engine **audio super-resolution / bandwidth extension**. Upscale
-low-sample-rate or low-bandwidth speech — 8 kHz telephony, muffled recordings,
-low-fidelity TTS — to a clean **48 kHz** signal. Inference runs entirely on
-onnxruntime; there is **no torch at runtime**.
-
-audiosronnx is the super-resolution sibling of the TigreGotico pure-ONNX speech
-libraries ([`vadonnx`](https://github.com/TigreGotico/vadonnx),
-[`voiceclonnx`](https://github.com/TigreGotico/voiceclonnx),
-[`speakeronnx`](https://github.com/TigreGotico/speakeronnx)) and mirrors their
-conventions: a single `load_sr(engine=...)` entry point, an engine registry, a
-HuggingFace-backed model resolver with an XDG cache, and a small CLI.
-
-## Install
+audiosronnx cleans and widens speech audio. It removes background noise, and it extends narrowband speech (8 kHz telephony, muffled recordings, low-fidelity TTS) to a 48 kHz signal. All inference runs on [ONNX Runtime](https://onnxruntime.ai/). There is no torch at runtime: every STFT, filterbank and resampler is numpy or scipy code.
 
 ```bash
 pip install audiosronnx
 ```
 
-Runtime dependencies: `numpy`, `onnxruntime`, `scipy`, `soundfile`, `huggingface_hub`.
-ONNX models are downloaded on first use from the Hugging Face Hub and cached under
-`~/.local/share/audiosronnx`.
-
-## Engines
-
-| Engine | Input SR | Output SR | Size | CPU speed | License | Status |
-|--------|----------|-----------|------|-----------|---------|--------|
-| **lavasr** (default) | 8–48 kHz | 48 kHz | ~52 MB | ~50× realtime | Apache-2.0 | shipped |
-| **novasr** | 16 kHz | 48 kHz | ~52 KB | ~1000× realtime | Apache-2.0 | shipped |
-
-- **lavasr** — a Vocos-based bandwidth-extension model with a Linkwitz-Riley spectral
-  merge that preserves the original low band, plus an optional UL-UNAS denoiser. It
-  accepts any input rate from 8 to 48 kHz and is the best-quality engine. All spectral
-  DSP (STFT, ISTFT, mel filterbank, resampling, merge) runs in numpy/scipy, so no
-  `torch.stft` ever enters an ONNX graph.
-- **novasr** — a tiny conv1d / BigVGAN-snake generator that upsamples 16 kHz to 48 kHz
-  in a single time-domain pass. Extremely fast and memory-light, at lower fidelity than
-  lavasr; useful for on-device enhancement and quick dataset restoration.
-
-Both engines are derived from the LavaSR/NovaSR projects by Yatharth Sharma
-([LavaSR](https://github.com/ysharma3501/LavaSR),
-[NovaSR](https://github.com/ysharma3501/NovaSR)), Apache-2.0.
-
-## Quickstart
+Denoise first, then extend the band. The example reads a 3 s clip at 8 kHz from the repository:
 
 ```python
-from audiosronnx import load_sr
+from audiosronnx import load_denoise, load_sr
 
-sr = load_sr("lavasr")                      # default engine
-
-# low-level primitive: numpy array or path in, (float32 mono, 48000) out
-out, rate = sr.upscale("telephone_8k.wav")  # -> (np.ndarray float32, 48000)
-
-# array input (you supply the sample rate)
-import soundfile as sf
-audio, in_sr = sf.read("input.wav")
-out, rate = sr.upscale(audio, in_sr)
-
-# file / directory helpers
-sr.upscale_file("in.wav", "out_48k.wav")
-sr.upscale_dir("clips_in/", "clips_out_48k/")
-
-# the fast tiny engine instead
-fast = load_sr("novasr")
-fast.upscale_file("in_16k.wav", "out_48k.wav")
+clean, rate = load_denoise("dpdfnet").denoise("test/resources/speech8k.wav")
+print(clean.dtype, rate, round(len(clean) / rate, 2))
+wide, wide_rate = load_sr("lavasr").upscale(clean, rate)
+print(wide.dtype, wide_rate, round(len(wide) / wide_rate, 2))
 ```
 
-LavaSR options:
-
-```python
-sr = load_sr("lavasr", denoise=True, cutoff_hz=6000)
+```text
+float32 48000 3.0
+float32 48000 3.0
 ```
 
-## CLI
+A denoiser returns audio at the engine's own rate (`dpdfnet` is 48 kHz by default). A bandwidth extender always returns 48 kHz. The same jobs run from the command line:
 
 ```bash
-audiosronnx list                              # list engines
-audiosronnx probe input.wav                   # print format / duration
-audiosronnx upscale in.wav out.wav            # default engine (lavasr)
-audiosronnx upscale in.wav out.wav --engine novasr
-audiosronnx upscale in.wav out.wav --denoise  # lavasr denoiser stage
-audiosronnx upscale-dir clips_in/ clips_out/
+audiosronnx denoise noisy.wav clean.wav
+audiosronnx upscale clean.wav wide_48k.wav
+audiosronnx list
 ```
 
-## API
+Runtime dependencies are `numpy`, `onnxruntime`, `scipy`, `soundfile` and `huggingface_hub`. Weights download on first use to `~/.local/share/audiosronnx` (or `$XDG_DATA_HOME/audiosronnx`), pinned by revision.
 
-- `load_sr(engine="lavasr", *, providers=None, cache_dir=None, revision=None, **kwargs) -> SRModel`
-- `SRModel.upscale(audio, sample_rate=None) -> (np.ndarray float32 mono, 48000)` —
-  `audio` is a path, raw int16 PCM bytes, or a numpy array. The low-level primitive.
-- `SRModel.upscale_file(in_path, out_path) -> str`
-- `SRModel.upscale_dir(in_dir, out_dir) -> list[str]`
-- `available_models()`, `get_engine(alias)`, `register_engine(entry)`, `ENGINE_REGISTRY`
+## Two jobs
 
-### Custom / third-party engines
+| Job | Entry point | Output rate | Default engine |
+| :--- | :--- | :--- | :--- |
+| Denoising: remove background noise | `load_denoise()`, `audiosronnx denoise` | The engine's rate | `dpdfnet` |
+| Bandwidth extension: add the missing high band | `load_sr()`, `audiosronnx upscale` | 48 kHz | `lavasr` |
 
-Subclass `SRModel`, implement `_upscale_array(audio, sample_rate) -> np.ndarray` (a
-48 kHz mono float32 array), and register an `EngineEntry`:
+`load_denoise()` refuses a bandwidth-extension engine. Do the jobs in this order: denoise, then extend. If you extend first, the extender builds a high band from the noise.
 
-```python
-from audiosronnx import SRModel, EngineEntry, register_engine
+## Which engine
 
-class MySR(SRModel):
-    output_sample_rate = 48000
-    def _upscale_array(self, audio, sample_rate):
-        ...  # run your ONNX session, return a 48 kHz float32 array
+| Problem | Engine |
+| :--- | :--- |
+| Background noise | `dpdfnet` |
+| Narrowband or muffled, but clean | `lavasr` |
+| Noisy and narrowband | `dpdfnet`, then `lavasr` |
+| Telephony with codec damage | `callenhancer` (restoration) |
+| Damage of several types at once | `voicefixer` (restoration) |
+| Other voices over the speaker | `voiceisolator` (keeps one speaker) |
+| Small footprint | `gtcrn` (denoise), `novasr` (extend) |
 
-register_engine(EngineEntry(alias="mysr", adapter_class=MySR, license="MIT"))
-```
+`sidon`, `callenhancer`, `flowhigh`, `voicefixer` and `unipase` are generative. They make the speech again instead of filtering it, so the detail they add is invented, not recovered.
 
-## Model hosting
+The weights of `callenhancer` and `metadenoiser` are CC-BY-NC-4.0, and `voiceisolator` declares "other" upstream. All other weights are MIT or Apache-2.0. `audiosronnx list` shows the licence of each engine.
 
-Exported ONNX weights are hosted on the Hugging Face Hub and pinned by revision:
+## Documentation
 
-- `TigreGotico/audiosronnx-lavasr` — `backbone.onnx`, `spec_head.onnx`, `denoiser_core.onnx`
-- `TigreGotico/audiosronnx-novasr` — `novasr.onnx`
+Start at [docs/index.md](docs/index.md).
 
-The export scripts under `conversion/` reproduce these from the upstream PyTorch
-checkpoints and validate each ONNX graph against its PyTorch submodule (max absolute
-error).
+| Page | Contents |
+| :--- | :--- |
+| [docs/denoising.md](docs/denoising.md) | Every denoiser, the measured board, and how to choose |
+| [docs/engines.md](docs/engines.md) | Every bandwidth-extension engine, the measured board, precision |
+| [docs/api.md](docs/api.md) | `load_sr`, `load_denoise`, the model contracts, the registry |
+| [docs/cli.md](docs/cli.md) | Command-line reference |
+| [docs/custom-engines.md](docs/custom-engines.md) | Register your own engine |
+| [docs/conversion.md](docs/conversion.md) | How the ONNX graphs are made and checked |
+| [docs/not-shipped.md](docs/not-shipped.md) | Models that were checked and refused, with the reasons |
 
-## Evaluated but not shipped
-
-The audio super-resolution landscape was surveyed for other models to export. These
-were evaluated and are **not** shipped, for the reasons given:
-
-| Model | License | Reason not shipped |
-|-------|---------|--------------------|
-| **AP-BWE** | MIT | Permissive and ONNX-friendly (convolutional amplitude/phase predictor; STFT stays outside the graph). A strong candidate not yet packaged here. |
-| **HiFi-GAN-BWE** | MIT | Permissive, time-domain, ships its own export script. A strong candidate not yet packaged here. |
-| **FLowHigh** | MIT | Single-step flow matching, but depends on an external BigVGAN vocoder plus a mel/STFT front-end — a multi-component export rather than one clean graph. |
-| **AudioSR** | MIT | ~6 GB latent-diffusion model (VAE + LDM + vocoder, iterative sampler, ~0.6× realtime on GPU). Not CPU-runnable at usable latency; impractical to export. |
-| **NU-Wave2** | none | Diffusion (iterative sampler) and the repository ships no license file. |
-| **mdctGAN** | unclear (NOASSERTION) | Unclear license, and its MDCT front-end relies on `torch.fft`, which exports to ONNX unreliably. |
-| **VoiceFixer / NVSR** | MIT | Speech *restoration* rather than pure bandwidth extension; two-stage mel-predictor + neural vocoder, heavier and less focused than the shipped engines. |
-
-An engine is only shipped when it exports cleanly to ONNX, runs on CPU via
-onnxruntime, carries a permissive license, and produces verified 48 kHz output.
+Runnable scripts are in [examples/](examples).
 
 ## License
 
-Apache-2.0. The shipped model weights are Apache-2.0 (LavaSR, NovaSR).
+Apache-2.0. Model weights keep their upstream licences.
