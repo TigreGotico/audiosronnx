@@ -21,7 +21,8 @@ def to_float32_mono(audio: Union[bytes, bytearray, memoryview, np.ndarray]) -> n
 
     Accepts raw little-endian ``int16`` PCM bytes, or a numpy array of dtype
     ``int16`` / ``int32`` / ``uint8`` / ``float32`` / ``float64``. Multi-channel
-    arrays (shape ``(n, channels)``) are downmixed by averaging channels.
+    arrays (shape ``(n, channels)``) are downmixed by averaging channels. A 2-D
+    array with ``shape[0] <= 8`` and ``shape[1] > 8`` raises ``ValueError``.
     """
     if isinstance(audio, (bytes, bytearray, memoryview)):
         return np.frombuffer(bytes(audio), dtype="<i2").astype(np.float32) / 32768.0
@@ -32,6 +33,10 @@ def to_float32_mono(audio: Union[bytes, bytearray, memoryview, np.ndarray]) -> n
     arr = audio
     if arr.ndim > 2:
         raise ValueError(f"audio array must be 1-D or 2-D, got {arr.ndim}-D")
+    if arr.ndim == 2 and arr.shape[0] <= 8 and arr.shape[1] > 8:
+        raise ValueError(
+            f"array of shape {arr.shape} is channels-first, expected (samples, channels)"
+        )
 
     if arr.dtype == np.float32:
         out = arr

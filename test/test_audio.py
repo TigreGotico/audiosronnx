@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 
 import numpy as np
+import pytest
 
 from audiosronnx.audio import read_wav, resample, to_float32_mono, write_wav
 
@@ -142,3 +143,15 @@ def test_stereo_float_downmix_values():
     out = to_float32_mono(x)
     assert out.dtype == np.float32
     assert np.allclose(out, x.mean(axis=1), atol=1e-6, rtol=0)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.int16])
+@pytest.mark.parametrize("shape", [(2, 16000), (1, 16000)])
+def test_channels_first_array_raises(shape, dtype):
+    with pytest.raises(ValueError, match="channels-first, expected .samples, channels."):
+        to_float32_mono(np.zeros(shape, dtype=dtype))
+
+
+@pytest.mark.parametrize("shape", [(16000, 2), (16000, 1), (4, 2), (8, 8), (9, 9), (2, 8)])
+def test_samples_first_array_loads(shape):
+    assert to_float32_mono(np.zeros(shape, dtype=np.float32)).shape == (shape[0],)
