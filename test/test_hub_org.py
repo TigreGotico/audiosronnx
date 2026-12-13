@@ -1,4 +1,4 @@
-"""Every Hub repo id constant in the engines points at the AudioSRonnx org."""
+"""Every Hub repo id constant in the engines points at the OpenVoiceOS-Model-Exports org."""
 import ast
 from pathlib import Path
 
@@ -20,5 +20,5 @@ def test_repo_ids_use_new_org():
     ids = _repo_ids()
     assert len(ids) == 19
     for engine, repo_id in ids.items():
-        assert repo_id.startswith("AudioSRonnx/"), (engine, repo_id)
+        assert repo_id.startswith("OpenVoiceOS-Model-Exports/"), (engine, repo_id)
         assert "TigreGotico/audiosronnx-" not in repo_id, (engine, repo_id)
