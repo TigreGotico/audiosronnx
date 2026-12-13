@@ -1,6 +1,6 @@
 """Export NovaSR to ONNX (maintainer tool).
 
-NovaSR (``YatharthS/NovaSR``, Apache-2.0) is a ~52 KB conv1d/BigVGAN-snake generator
+NovaSR (``YatharthS/NovaSR``, Apache-2.0) is a ~229 KB conv1d/BigVGAN-snake generator
 that upsamples 16 kHz speech to 48 kHz. It is a single time-domain graph — no STFT, no
 external DSP — so the whole model exports to one ONNX file with a dynamic time axis.
 

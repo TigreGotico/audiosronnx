@@ -16,8 +16,24 @@ from audiosronnx import (
 
 def test_builtin_engines_registered():
     models = available_models()
-    assert "lavasr" in models
-    assert "novasr" in models
+    for name in ("lavasr", "novasr", "hifiganbwe", "apbwe", "sidon", "callenhancer"):
+        assert name in models
+
+
+def test_all_sr_engines_output_48k():
+    """Bandwidth extension always lands at 48 kHz — that is the point of the `sr` kind."""
+    for name in available_models():
+        entry = get_engine(name)
+        if entry.kind == "sr":
+            assert entry.output_sample_rate == 48000
+
+
+def test_denoise_engines_preserve_sample_rate():
+    """A denoiser cleans the signal; unlike an `sr` engine it must not change the rate."""
+    for name in available_models():
+        entry = get_engine(name)
+        if entry.kind in ("denoise", "enhance"):
+            assert entry.output_sample_rate == entry.input_sample_rate
 
 
 def test_get_engine_returns_entry():
@@ -51,3 +67,11 @@ def test_register_custom_engine():
         assert get_engine("_dummy_test").adapter_class is _Dummy
     finally:
         ENGINE_REGISTRY.pop("_dummy_test", None)
+
+
+@pytest.mark.parametrize("engine", ["gtcrn", "voicefixer"])
+def test_load_sr_refuses_denoise_and_enhance_engines(engine):
+    from audiosronnx import load_sr
+
+    with pytest.raises(ValueError, match=rf"'{engine}' is a '(denoise|enhance)' engine; use load_denoise\(\)"):
+        load_sr(engine)
