@@ -19,7 +19,7 @@ padding rule, both reproduced here in numpy — the model is sensitive to input 
 the padding changes how much context the recurrence sees, so skipping either measurably
 changes the output.
 
-ONNX artifact: ``AudioSRonnx/frcrn`` (Apache-2.0).
+ONNX artifact: ``OpenVoiceOS-Model-Exports/frcrn`` (Apache-2.0).
 
 Reference
 ---------
@@ -36,7 +36,7 @@ from audiosronnx._kaiser import kaiser_resample
 from audiosronnx.base import Denoiser, EngineEntry, register_engine
 from audiosronnx.resolver import resolve
 
-_HF_REPO = "AudioSRonnx/frcrn"
+_HF_REPO = "OpenVoiceOS-Model-Exports/frcrn"
 _HF_REVISION: Optional[str] = "8d80ae92591dce122c8d59b02886095cd4192c29"
 _ONNX = "frcrn.onnx"
 
@@ -173,7 +173,7 @@ register_engine(EngineEntry(
     description=(
         "FRCRN (ClearerVoice-Studio): 16 kHz complex-mask denoiser, two stacked UNets "
         "with frequency-recurrent layers. One waveform-to-waveform ONNX graph. "
-        "ONNX from AudioSRonnx/frcrn. (Alibaba, Apache-2.0)"
+        "ONNX from OpenVoiceOS-Model-Exports/frcrn. (Alibaba, Apache-2.0)"
     ),
     input_sample_rate=_SR,
     output_sample_rate=_SR,

@@ -23,20 +23,20 @@ never a runtime dependency.
 
 | Repository | Files |
 |------------|-------|
-| `AudioSRonnx/lavasr` | `backbone.onnx`, `spec_head.onnx`, `denoiser_core.onnx` |
-| `AudioSRonnx/novasr` | `novasr.onnx` |
-| `AudioSRonnx/hifiganbwe` | `hifiganbwe_wavenet.onnx` |
-| `AudioSRonnx/apbwe` | `apbwe.onnx` |
-| `AudioSRonnx/sidon` | `feature_extractor.int8.onnx`, `decoder.onnx` |
-| `AudioSRonnx/unipase` | `encoder_adapter.onnx`, `vocoder.onnx`, `encoder_adapter.fp16.onnx`, `vocoder.fp16.onnx` |
-| `AudioSRonnx/callenhancer` | `feature_extractor.onnx` (+ `.data`), `feature_extractor.int8.onnx`, `decoder.onnx` |
-| `AudioSRonnx/deepfilternet` | `enc.onnx`, `erb_dec.onnx`, `df_dec.onnx` |
-| `AudioSRonnx/dpdfnet` | 8 variants across 8 / 16 / 48 kHz |
-| `AudioSRonnx/gtcrn` | `gtcrn_simple.onnx` |
-| `AudioSRonnx/frcrn` | `frcrn.onnx` |
-| `AudioSRonnx/mossformer2` | `mossformer2_48k.onnx` |
-| `AudioSRonnx/mpsenet` | `mpsenet_dns.onnx`, `mpsenet.onnx` |
-| `AudioSRonnx/voiceisolator` | `step.onnx`, `enroll.onnx`, `config.json` per model: CPU `/`, `int8/`, `agent/`, `agent/int8/`; 555 M `large/`, `large/agent/` (+ `step.onnx.data`) |
+| `OpenVoiceOS-Model-Exports/lavasr` | `backbone.onnx`, `spec_head.onnx`, `denoiser_core.onnx` |
+| `OpenVoiceOS-Model-Exports/novasr` | `novasr.onnx` |
+| `OpenVoiceOS-Model-Exports/hifiganbwe` | `hifiganbwe_wavenet.onnx` |
+| `OpenVoiceOS-Model-Exports/apbwe` | `apbwe.onnx` |
+| `OpenVoiceOS-Model-Exports/sidon` | `feature_extractor.int8.onnx`, `decoder.onnx` |
+| `OpenVoiceOS-Model-Exports/unipase` | `encoder_adapter.onnx`, `vocoder.onnx`, `encoder_adapter.fp16.onnx`, `vocoder.fp16.onnx` |
+| `OpenVoiceOS-Model-Exports/callenhancer` | `feature_extractor.onnx` (+ `.data`), `feature_extractor.int8.onnx`, `decoder.onnx` |
+| `OpenVoiceOS-Model-Exports/deepfilternet` | `enc.onnx`, `erb_dec.onnx`, `df_dec.onnx` |
+| `OpenVoiceOS-Model-Exports/dpdfnet` | 8 variants across 8 / 16 / 48 kHz |
+| `OpenVoiceOS-Model-Exports/gtcrn` | `gtcrn_simple.onnx` |
+| `OpenVoiceOS-Model-Exports/frcrn` | `frcrn.onnx` |
+| `OpenVoiceOS-Model-Exports/mossformer2` | `mossformer2_48k.onnx` |
+| `OpenVoiceOS-Model-Exports/mpsenet` | `mpsenet_dns.onnx`, `mpsenet.onnx` |
+| `OpenVoiceOS-Model-Exports/voiceisolator` | `step.onnx`, `enroll.onnx`, `config.json` per model: CPU `/`, `int8/`, `agent/`, `agent/int8/`; 555 M `large/`, `large/agent/` (+ `step.onnx.data`) |
 
 The repositories are gathered in the
 [audiosronnx collection](https://huggingface.co/collections/TigreGotico/audiosronnx-pure-onnx-speech-enhancement-6af87eb6110e592e16d35fe9).

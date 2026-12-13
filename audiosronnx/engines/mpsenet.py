@@ -21,7 +21,7 @@ undoes it afterwards; that is reproduced here.
 Upstream publishes two checkpoints and they are **not** interchangeable. ``dns`` (DNS Challenge)
 is the default; ``vb`` is the VoiceBank+DEMAND checkpoint.
 
-ONNX artifact: ``AudioSRonnx/mpsenet`` (MIT).
+ONNX artifact: ``OpenVoiceOS-Model-Exports/mpsenet`` (MIT).
 
 Export note
 -----------
@@ -47,7 +47,7 @@ from audiosronnx._stft import istft, stft
 from audiosronnx.base import Denoiser, EngineEntry, register_engine
 from audiosronnx.resolver import resolve
 
-_HF_REPO = "AudioSRonnx/mpsenet"
+_HF_REPO = "OpenVoiceOS-Model-Exports/mpsenet"
 _HF_REVISION: Optional[str] = "0c310ef8265f41e131f3d8b45d3fc37e567e1616"
 #: ``model`` alias -> onnx filename. Upstream publishes two checkpoints trained on
 #: different corpora; they differ markedly on broadband noise (see the module docstring).
@@ -153,7 +153,7 @@ register_engine(EngineEntry(
     description=(
         "MP-SENet (Lu et al.): 16 kHz denoiser predicting magnitude and phase spectra in "
         "parallel rather than masking with the noisy phase. 2.26M params / 9.7 MB — the "
-        "smallest full spectral model here. ONNX from AudioSRonnx/mpsenet. "
+        "smallest full spectral model here. ONNX from OpenVoiceOS-Model-Exports/mpsenet. "
         "(MIT)"
     ),
     input_sample_rate=_SR,

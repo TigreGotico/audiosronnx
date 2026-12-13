@@ -24,7 +24,7 @@ Being a *metric* GAN, it optimises PESQ rather than waveform fidelity, and the t
 can diverge. Reach for cmgan only when perceptual quality
 is the target and waveform fidelity is not.
 
-ONNX artifact: ``AudioSRonnx/cmgan`` (MIT).
+ONNX artifact: ``OpenVoiceOS-Model-Exports/cmgan`` (MIT).
 
 Export note
 -----------
@@ -48,7 +48,7 @@ from audiosronnx._stft import hamming_window, istft, stft
 from audiosronnx.base import Denoiser, EngineEntry, register_engine
 from audiosronnx.resolver import resolve
 
-_HF_REPO = "AudioSRonnx/cmgan"
+_HF_REPO = "OpenVoiceOS-Model-Exports/cmgan"
 _HF_REVISION: Optional[str] = "fbd39dc56f3dcaae3934873a2a8c3bf8ef1a1d71"
 _ONNX = "cmgan.onnx"
 
@@ -148,7 +148,7 @@ register_engine(EngineEntry(
     description=(
         "CMGAN (Cao et al.): conformer-based metric-GAN denoiser, 16 kHz. Masked magnitude "
         "plus an additive complex residual, so it corrects phase rather than reusing it. "
-        "1.83M params / 7.8 MB. ONNX from AudioSRonnx/cmgan. (MIT)"
+        "1.83M params / 7.8 MB. ONNX from OpenVoiceOS-Model-Exports/cmgan. (MIT)"
     ),
     input_sample_rate=_SR,
     output_sample_rate=_SR,
