@@ -58,11 +58,12 @@ Runtime dependencies are `numpy`, `onnxruntime`, `scipy`, `soundfile` and `huggi
 | Telephony with codec damage | `callenhancer` (restoration) |
 | Damage of several types at once | `voicefixer` (restoration) |
 | Other voices over the speaker | `voiceisolator` (keeps one speaker) |
+| Two talkers in one recording | `mossformer2ss` (separation, `load_separate`) |
 | Small footprint | `gtcrn` (denoise), `novasr` (extend) |
 
 `sidon`, `callenhancer`, `flowhigh`, `voicefixer` and `unipase` are generative. They make the speech again instead of filtering it, so the detail they add is invented, not recovered.
 
-The weights of `callenhancer` and `metadenoiser` are CC-BY-NC-4.0, and `voiceisolator` declares "other" upstream. All other weights are MIT or Apache-2.0. `audiosronnx list` shows the licence of each engine.
+The weights of `callenhancer` and `metadenoiser` (all its variants, `master64` included) are CC-BY-NC-4.0, and `voiceisolator` declares "other" upstream. All other weights are MIT or Apache-2.0. `audiosronnx list` shows the licence of each engine.
 
 ## Documentation
 
@@ -71,6 +72,7 @@ Start at [docs/index.md](docs/index.md).
 | Page | Contents |
 | :--- | :--- |
 | [docs/denoising.md](docs/denoising.md) | Every denoiser, the measured board, and how to choose |
+| [docs/separation.md](docs/separation.md) | `load_separate`, source order, the main-voice pick |
 | [docs/engines.md](docs/engines.md) | Every bandwidth-extension engine, the measured board, precision |
 | [docs/api.md](docs/api.md) | `load_sr`, `load_denoise`, the model contracts, the registry |
 | [docs/cli.md](docs/cli.md) | Command-line reference |

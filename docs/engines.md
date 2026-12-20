@@ -178,4 +178,4 @@ from [Scicom-intl/CallEnhancer](https://huggingface.co/Scicom-intl/CallEnhancer)
 
 ---
 
-[← Prev](denoising.md) · [Home](index.md) · [Next →](api.md)
+[← Prev](separation.md) · [Home](index.md) · [Next →](api.md)

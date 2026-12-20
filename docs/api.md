@@ -60,19 +60,34 @@ rate is resampled in. Check the returned rate rather than assuming it round-trip
 clean, rate = load_denoise("gtcrn").denoise("input_48k.wav")   # rate == 16000
 ```
 
+## Separation
+
+```python
+load_separate(engine="mossformer2ss", *, providers=None, cache_dir=None, revision=None, **engine_kwargs) -> Separator
+main_voice(sources, rate, enrollment=None, embedder="titanet-large") -> np.ndarray
+```
+
+| `Separator` member | Returns |
+|--------------------|---------|
+| `separate(audio, sample_rate=None)` | `(list of np.ndarray float32 mono, rate)` |
+| `sample_rate` | the engine's native rate |
+
+See [separation.md](separation.md).
+
 ## Registry
 
 ```python
 available_models()      # every engine alias
 available_denoisers()   # denoise/enhance aliases only
+available_separators()  # separation aliases only
 get_engine(alias)       # -> EngineEntry
 register_engine(entry)  # add your own
 ENGINE_REGISTRY         # dict of alias -> EngineEntry
 ```
 
 `EngineEntry` carries `alias`, `adapter_class`, `description`, `input_sample_rate`,
-`output_sample_rate`, `license`, `extras`, and `kind` (`"sr"`, `"denoise"` or `"enhance"`).
-`kind` is what `load_sr` and `load_denoise` filter on.
+`output_sample_rate`, `license`, `extras`, and `kind` (`"sr"`, `"denoise"`, `"enhance"` or `"separate"`).
+`kind` is what `load_sr`, `load_denoise` and `load_separate` filter on.
 
 ## Behaviour worth knowing
 

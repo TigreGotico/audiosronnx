@@ -35,6 +35,7 @@ import os
 from typing import Dict, List, Optional
 
 import numpy as np
+from huggingface_hub.errors import EntryNotFoundError
 
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx.base import Denoiser, EngineEntry, register_engine
@@ -42,8 +43,10 @@ from audiosronnx.resolver import resolve
 
 _HF_REPO = "OpenVoiceOS-Model-Exports/metadenoiser"
 _HF_REVISION: Optional[str] = "9a648aa278202de97d909dc82595e0899ccf4c66"
-#: ``model`` alias -> onnx filename. dns64 is the larger, higher-quality variant.
-_MODELS: Dict[str, str] = {"dns64": "dns64.onnx", "dns48": "dns48.onnx"}
+#: ``model`` alias -> onnx filename. dns64 is the larger, higher-quality variant;
+#: master64 is the same network trained on a larger mix (DNS + Valentini).
+_MODELS: Dict[str, str] = {
+    "dns64": "dns64.onnx", "dns48": "dns48.onnx", "master64": "master64.onnx"}
 _DEFAULT_MODEL = "dns64"
 
 _SR = 16000
@@ -57,7 +60,8 @@ class MetaDenoiserAdapter(Denoiser):
     Parameters
     ----------
     model:
-        ``"dns64"`` (default, 33.5M params) or ``"dns48"`` (18.9M, roughly half the size).
+        ``"dns64"`` (default, 33.5M params), ``"dns48"`` (18.9M, roughly half the size) or
+        ``"master64"`` (33.5M, trained on a larger mix).
     providers:
         onnxruntime execution providers (default CPU).
     cache_dir:
@@ -94,9 +98,14 @@ class MetaDenoiserAdapter(Denoiser):
 
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = os.cpu_count() or 4
-        path = self._onnx_path or resolve(
-            _MODELS[self._model], hf_repo=_HF_REPO, revision=self._revision,
-            cache_dir=self._cache_dir)
+        try:
+            path = self._onnx_path or resolve(
+                _MODELS[self._model], hf_repo=_HF_REPO, revision=self._revision,
+                cache_dir=self._cache_dir)
+        except EntryNotFoundError as exc:
+            raise FileNotFoundError(
+                f"{_MODELS[self._model]} is not in {_HF_REPO} at revision "
+                f"{self._revision}; pass onnx_path=... or a newer revision=...") from exc
         self._sess = ort.InferenceSession(
             path, sess_options=opts, providers=self._providers or ["CPUExecutionProvider"])
 
@@ -152,7 +161,7 @@ register_engine(EngineEntry(
     adapter_class=MetaDenoiserAdapter,
     description=(
         "Meta Denoiser (Defossez et al.): causal Demucs operating directly on the "
-        "waveform — the only time-domain denoiser here. dns64 / dns48 variants, run over "
+        "waveform — the only time-domain denoiser here. dns64 / dns48 / master64 variants, run over "
         "a fixed 10 s window. Weights are CC-BY-NC-4.0. ONNX from "
         "OpenVoiceOS-Model-Exports/metadenoiser."
     ),

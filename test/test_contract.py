@@ -29,8 +29,16 @@ def _engine_modules():
         yield importlib.import_module(f"audiosronnx.engines.{info.name}")
 
 
+#: Engines whose graph is not uploaded yet. They refuse a download until a revision is
+#: pinned (see test_separation.py), so no unpinned download can happen.
+UNPUBLISHED = {"audiosronnx.engines.mossformer2ss"}
+
+
 def test_every_engine_pins_a_commit_sha():
     hub = [m for m in _engine_modules() if hasattr(m, "_HF_REPO")]
     assert len(hub) >= 19
     for mod in hub:
+        if mod.__name__ in UNPUBLISHED:
+            assert mod._HF_REVISION is None
+            continue
         assert SHA.fullmatch(mod._HF_REVISION or ""), f"{mod.__name__}: {mod._HF_REVISION!r}"

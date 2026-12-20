@@ -35,6 +35,7 @@ never a runtime dependency.
 | `OpenVoiceOS-Model-Exports/gtcrn` | `gtcrn_simple.onnx` |
 | `OpenVoiceOS-Model-Exports/frcrn` | `frcrn.onnx` |
 | `OpenVoiceOS-Model-Exports/mossformer2` | `mossformer2_48k.onnx` |
+| `OpenVoiceOS-Model-Exports/mossformer2-ss` | `mossformer2_ss_16k.onnx` (pending upload) |
 | `OpenVoiceOS-Model-Exports/mpsenet` | `mpsenet_dns.onnx`, `mpsenet.onnx` |
 | `OpenVoiceOS-Model-Exports/voiceisolator` | `step.onnx`, `enroll.onnx`, `config.json` per model: CPU `/`, `int8/`, `agent/`, `agent/int8/`; 555 M `large/`, `large/agent/` (+ `step.onnx.data`) |
 
@@ -53,6 +54,8 @@ Each export writes `step.onnx` with its weights in `step.onnx.data`, `enroll.onn
 and `config.json`. `load_denoise("voiceisolator", model_dir=...)` loads a local export.
 `conversion/check_voiceisolator.py <dir> <speech.wav>` compares an export with upstream's
 PyTorch streaming step on 14 s of audio, past the point where its 10 s rings wrap.
+
+The `Export ONNX` workflow (`.github/workflows/export.yml`) runs `export_metadenoiser.py --models master64` or `export_mossformer2ss.py` on a CPU runner. It installs torch and the upstream package in the job only, prints the parity numbers and attaches the graph as an artifact. It uploads nothing to the Hub.
 
 ## Validation
 

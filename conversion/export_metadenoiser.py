@@ -1,4 +1,4 @@
-"""Export the Facebook/Meta Research denoiser (dns48 / dns64) to ONNX.
+"""Export the Facebook/Meta Research denoiser (dns48 / dns64 / master64) to ONNX.
 
 A causal Demucs working on the waveform: convolutional encoder/decoder around an LSTM
 bottleneck, with no spectral front-end. Amplitude normalisation and the internal length
@@ -15,6 +15,7 @@ The weights are **CC-BY-NC-4.0**.
 Usage::
 
     python export_metadenoiser.py --output-dir ./out/metadenoiser
+    python export_metadenoiser.py --models master64 --output-dir ./out/metadenoiser
 """
 from __future__ import annotations
 
@@ -31,12 +32,15 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--output-dir", type=Path, default=Path("./out/metadenoiser"))
     ap.add_argument("--window", type=int, default=WINDOW)
+    ap.add_argument("--models", nargs="+", default=["dns64", "dns48", "master64"],
+                    choices=["dns64", "dns48", "master64"])
     a = ap.parse_args()
     a.output_dir.mkdir(parents=True, exist_ok=True)
 
-    from denoiser.pretrained import dns48, dns64
+    from denoiser import pretrained
 
-    for name, loader in (("dns64", dns64), ("dns48", dns48)):
+    for name in a.models:
+        loader = getattr(pretrained, name)
         model = loader().eval()
         params = sum(p.numel() for p in model.parameters()) / 1e6
         dummy = torch.randn(1, 1, a.window)
@@ -55,9 +59,11 @@ def main() -> None:
             x = np.random.randn(1, 1, a.window).astype(np.float32)
             with torch.no_grad():
                 ref = model(torch.from_numpy(x)).numpy()
-            err = float(np.abs(ref - sess.run(None, {"noisy": x})[0]).max())
-            print(f"  parity trial {trial}: max abs err={err:.2e} "
-                  f"{'PASS' if err < 1e-3 else 'FAIL'}")
+            got = sess.run(None, {"noisy": x})[0]
+            err = float(np.abs(ref - got).max())
+            corr = float(np.corrcoef(ref.ravel(), got.ravel())[0, 1])
+            print(f"  parity trial {trial}: max abs err={err:.2e} correlation={corr:.8f} "
+                  f"{'PASS' if err < 1e-3 and corr > 0.9999 else 'FAIL'}")
 
 
 if __name__ == "__main__":

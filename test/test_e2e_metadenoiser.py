@@ -25,9 +25,23 @@ def test_default_model_is_dns64():
     assert MetaDenoiserAdapter()._model == "dns64"
 
 
-def test_both_variants_selectable():
-    assert set(_MODELS) == {"dns64", "dns48"}
+def test_all_variants_selectable():
+    assert set(_MODELS) == {"dns64", "dns48", "master64"}
+    assert _MODELS["master64"] == "master64.onnx"
     assert MetaDenoiserAdapter(model="dns48")._model == "dns48"
+    assert MetaDenoiserAdapter(model="master64")._model == "master64"
+
+
+def test_master64_missing_from_pinned_revision_gives_a_clear_error(monkeypatch):
+    """Until the file is uploaded, the hub answers 404; the user must see why."""
+    from huggingface_hub.errors import EntryNotFoundError
+
+    def not_found(*args, **kwargs):
+        raise EntryNotFoundError("404 master64.onnx")
+
+    monkeypatch.setattr("audiosronnx.engines.metadenoiser.resolve", not_found)
+    with pytest.raises(FileNotFoundError, match=r"master64\.onnx is not in .* pass onnx_path"):
+        MetaDenoiserAdapter(model="master64")._ensure_models()
 
 
 def test_unknown_model_rejected():
@@ -86,6 +100,15 @@ def test_dns48_also_denoises(speech16k_path):
     clean, sr = sf.read(speech16k_path, dtype="float32")
     noisy = (clean + 0.05 * np.random.RandomState(42).randn(clean.size)).astype(np.float32)
     out, _ = _denoiser(model="dns48").denoise(noisy, sr)
+    assert _snr(out, clean) > _snr(noisy, clean) + 3.0
+
+
+def test_master64_also_denoises(speech16k_path):
+    import soundfile as sf
+
+    clean, sr = sf.read(speech16k_path, dtype="float32")
+    noisy = (clean + 0.05 * np.random.RandomState(42).randn(clean.size)).astype(np.float32)
+    out, _ = _denoiser(model="master64").denoise(noisy, sr)
     assert _snr(out, clean) > _snr(noisy, clean) + 3.0
 
 

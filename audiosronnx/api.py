@@ -5,6 +5,7 @@ from typing import List, Optional
 
 from .base import (
     Denoiser,
+    Separator,
     SRModel,
     available_models,
     get_engine,
@@ -14,12 +15,16 @@ from .base import (
 # Importing the engines package registers every built-in adapter.
 from . import engines  # noqa: F401
 
-__all__ = ["load_sr", "load_denoise", "available_models", "available_denoisers"]
+__all__ = [
+    "load_sr", "load_denoise", "load_separate",
+    "available_models", "available_denoisers", "available_separators",
+]
 
 DEFAULT_ENGINE = "lavasr"
 # dpdfnet needs no optional dependencies, so a bare load_denoise() works on a base
 # install; deepfilternet would raise ImportError without the `deepfilternet` extra.
 DEFAULT_DENOISER = "dpdfnet"
+DEFAULT_SEPARATOR = "mossformer2ss"
 
 
 def load_sr(
@@ -58,6 +63,11 @@ def load_sr(
     )
 
 
+def available_separators() -> List[str]:
+    """Return the aliases of every registered separation engine."""
+    return sorted(a for a, e in ENGINE_REGISTRY.items() if e.kind == "separate")
+
+
 def available_denoisers() -> List[str]:
     """Return the aliases of every registered denoise / enhance engine."""
     return sorted(a for a, e in ENGINE_REGISTRY.items() if e.kind in ("denoise", "enhance"))
@@ -92,6 +102,37 @@ def load_denoise(
     if entry.kind not in ("denoise", "enhance"):
         raise ValueError(
             f"{engine!r} is a {entry.kind!r} engine; use load_sr() for it."
+        )
+    return entry.adapter_class(
+        providers=providers, cache_dir=cache_dir, revision=revision, **engine_kwargs
+    )
+
+
+def load_separate(
+    engine: str = DEFAULT_SEPARATOR,
+    *,
+    providers: Optional[List[str]] = None,
+    cache_dir: Optional[str] = None,
+    revision: Optional[str] = None,
+    **engine_kwargs,
+) -> Separator:
+    """Load a speech-separation engine behind the unified :class:`Separator` API.
+
+    Args:
+        engine: registry alias (``"mossformer2ss"``).
+        providers: onnxruntime execution providers (default CPU).
+        cache_dir: override the model download cache directory.
+        revision: pin a HuggingFace revision for the model weights.
+        **engine_kwargs: forwarded to the engine adapter (e.g. ``main_voice=True``).
+
+    Example:
+        >>> from audiosronnx import load_separate
+        >>> sources, rate = load_separate("mossformer2ss").separate("two_talkers.wav")
+    """
+    entry = get_engine(engine)
+    if entry.kind != "separate":
+        raise ValueError(
+            f"{engine!r} is a {entry.kind!r} engine; use load_sr() or load_denoise() for it."
         )
     return entry.adapter_class(
         providers=providers, cache_dir=cache_dir, revision=revision, **engine_kwargs
