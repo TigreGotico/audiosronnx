@@ -7,6 +7,7 @@ on:
       - ".github/workflows/export.yml"
       - "conversion/export_metadenoiser.py"
       - "conversion/export_mossformer2ss.py"
+      - "conversion/_parity.py"
   workflow_dispatch:
     inputs:
       model:
@@ -16,6 +17,10 @@ on:
         options:
           - metadenoiser-master64
           - mossformer2ss
+
+concurrency:
+  group: export-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.model }}
+  cancel-in-progress: true
 
 jobs:
   export:
@@ -37,6 +42,7 @@ jobs:
           # clearvoice pins numpy 1.26.4 and would replace torch; the constraints keep the set fixed
           printf 'torch==2.9.1\ntorchaudio==2.9.1\ntorchvision==0.24.1\nnumpy==1.26.4\nml_dtypes==0.5.1\n' > constraints.txt
           uv venv .export-venv
+          export UV_PRERELEASE=disallow   # stable torch and numpy only
           uv pip install -p .export-venv/bin/python -c constraints.txt --extra-index-url https://download.pytorch.org/whl/cpu torch torchaudio
           uv pip install -p .export-venv/bin/python -c constraints.txt numpy onnx onnxruntime huggingface_hub
           if [ "${{ matrix.model }}" = "metadenoiser-master64" ]; then
@@ -44,7 +50,7 @@ jobs:
           else
             uv pip install -p .export-venv/bin/python -c constraints.txt clearvoice
           fi
-          .export-venv/bin/python -c "import torch, numpy; print('torch', torch.__version__, 'numpy', numpy.__version__)"
+          .export-venv/bin/python -c "import torch, numpy; print('torch', torch.__version__, 'numpy', numpy.__version__); assert torch.__version__.split('+')[0] == '2.9.1'"
       - name: Export and compare with upstream
         run: |
           if [ "${{ matrix.model }}" = "metadenoiser-master64" ]; then

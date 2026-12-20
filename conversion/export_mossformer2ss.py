@@ -8,10 +8,15 @@ two ``[B, T]`` tensors; this script stacks them into one output::
 **Fixed window.** MossFormer's group attention reshapes the sequence into fixed groups, and
 that reshape captures the traced length, so a dynamic-length graph runs only at its trace
 size. The default is 2 s (32000 samples at 16 kHz), the window that upstream decodes with.
-The adapter slides that window with a crossfaded overlap.
+The adapter slides that window with a crossfaded overlap and zero-pads the last window.
 
 The graph holds the network only. Peak normalisation before it and the RMS scaling after it,
 which upstream's decode loop does, live in the adapter.
+
+**Parity.** The script exits non-zero when the graph does not match torch. The inputs are
+peak-normalised, as the adapter feeds them, and include short chunks zero-padded to the
+window, as the adapter's last window is. The tolerance is relative to the peak of the torch
+output, plus a floor on the SI-SDR of the ONNX output against torch (see ``REL_PEAK``).
 
 Usage::
 
@@ -20,12 +25,32 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import copy
+import sys
 from pathlib import Path
 
 import numpy as np
 import torch
 
+from _parity import compare, describe, passes
+
 WINDOW = 32_000        # 2 s at 16 kHz
+SR = 16_000
+REL_PEAK = 1e-4
+MIN_SI_SDR_DB = 60.0
+
+
+def test_inputs(window: int) -> list:
+    """``(name, mix[1, window])`` pairs, each peak-normalised like the adapter's input."""
+    rng = np.random.default_rng(0)
+    t = np.arange(window) / SR
+    voices = sum(np.sin(2 * np.pi * k * f0 * t + 3 * np.sin(2 * np.pi * 5 * t)) / k
+                 * (1 + np.sin(2 * np.pi * am * t)) for f0, am in ((120, 3), (210, 4))
+                 for k in range(1, 8))
+    cases = [("noise", rng.standard_normal(window)), ("two harmonic voices", voices)]
+    for n in (12_000, 24_000):              # the adapter's zero-padded last window
+        cases.append((f"{n} samples zero-padded", np.pad(rng.standard_normal(n), (0, window - n))))
+    return [(name, (x / np.abs(x).max())[None].astype(np.float32)) for name, x in cases]
 
 
 def main() -> None:
@@ -34,6 +59,7 @@ def main() -> None:
     ap.add_argument("--output-dir", type=Path, default=Path("./out/mossformer2ss"))
     a = ap.parse_args()
     a.output_dir.mkdir(parents=True, exist_ok=True)
+    torch.manual_seed(0)
 
     original = torch.load
     torch.load = lambda *args, **kw: original(*args, **{**kw, "map_location": "cpu"})
@@ -68,16 +94,68 @@ def main() -> None:
     import onnxruntime as ort
 
     sess = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
-    for trial in range(3):
-        x = np.random.randn(1, a.window).astype(np.float32) * 0.1
+    plain = ort.SessionOptions()
+    plain.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
+    sess_plain = ort.InferenceSession(str(path), plain, providers=["CPUExecutionProvider"])
+    try:
+        wrapped64 = copy.deepcopy(wrapped).double()
+    except Exception as exc:  # diagnostic only
+        print(f"  no float64 reference: {exc}")
+        wrapped64 = None
+
+    failed = 0
+    for name, x in test_inputs(a.window):
         with torch.no_grad():
             ref = wrapped(torch.from_numpy(x)).numpy()
-        got = sess.run(None, {"mix": x})[0]
-        err = float(np.abs(ref - got).max())
-        corr = [float(np.corrcoef(ref[0, i], got[0, i])[0, 1]) for i in range(ref.shape[1])]
-        ok = err < 1e-3 and min(corr) > 0.9999
-        print(f"  parity trial {trial}: max abs err={err:.2e} "
-              f"correlation={corr[0]:.8f}/{corr[1]:.8f} {'PASS' if ok else 'FAIL'}")
+        m = compare(ref, sess.run(None, {"mix": x})[0])
+        ok = passes(m, REL_PEAK, MIN_SI_SDR_DB)
+        failed += not ok
+        print(f"  parity [{name}]: {describe(m)} {'PASS' if ok else 'FAIL'}")
+        print(f"    ORT without graph optimisation: "
+              f"{describe(compare(ref, sess_plain.run(None, {'mix': x})[0]))}")
+        if wrapped64 is not None:
+            try:
+                with torch.no_grad():
+                    ref64 = wrapped64(torch.from_numpy(x).double()).numpy()
+                print(f"    torch fp32 vs torch fp64 (fp32 noise floor): {describe(compare(ref64, ref))}")
+                print(f"    ONNX vs torch fp64: {describe(compare(ref64, sess.run(None, {'mix': x})[0]))}")
+            except Exception as exc:  # diagnostic only
+                print(f"    no float64 reference: {exc}")
+                wrapped64 = None
+
+    probe_dynamic_length(wrapped, a.window, a.output_dir / "probe_dynamic.onnx")
+    if failed:
+        sys.exit(f"parity FAILED on {failed} input(s)")
+    print("parity PASSED")
+
+
+def probe_dynamic_length(wrapped, window: int, path: Path) -> None:
+    """Report how a time-dynamic export behaves at lengths other than the trace length."""
+    import onnxruntime as ort
+
+    try:
+        torch.onnx.export(
+            wrapped, (torch.randn(1, window),), str(path),
+            input_names=["mix"], output_names=["sources"],
+            dynamic_axes={"mix": {0: "batch", 1: "time"}, "sources": {0: "batch", 2: "time"}},
+            opset_version=17, do_constant_folding=False, dynamo=False)
+        sess = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+        rng = np.random.default_rng(1)
+        for n in (24_000, 48_000):
+            x = rng.standard_normal((1, n))
+            x = (x / np.abs(x).max()).astype(np.float32)
+            with torch.no_grad():
+                ref = wrapped(torch.from_numpy(x)).numpy()
+            try:
+                got = sess.run(None, {"mix": x})[0]
+                info = describe(compare(ref, got)) if got.shape == ref.shape else f"shape {got.shape} != {ref.shape}"
+            except Exception as exc:
+                info = f"ORT error: {str(exc).splitlines()[0][:200]}"
+            print(f"  dynamic-length probe (traced at {window}) at {n} samples: {info}")
+    except Exception as exc:
+        print(f"  dynamic-length probe failed: {exc}")
+    finally:
+        path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

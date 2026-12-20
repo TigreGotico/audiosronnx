@@ -10,6 +10,8 @@ the length it was traced at — measured max abs err 3.6e-07 at the traced lengt
 elsewhere, with the output shape frozen. These graphs are therefore exported at a fixed
 10 s window and the adapter slides that window with a crossfaded overlap.
 
+The script exits non-zero when a graph does not match torch.
+
 The weights are **CC-BY-NC-4.0**.
 
 Usage::
@@ -20,12 +22,19 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 import numpy as np
 import torch
 
+from _parity import compare, describe, passes
+
 WINDOW = 160_000        # 10 s at 16 kHz
+# Same gate as export_mossformer2ss.py: max abs error relative to the torch output peak,
+# and the SI-SDR of the ONNX output against torch.
+REL_PEAK = 1e-4
+MIN_SI_SDR_DB = 60.0
 
 
 def main() -> None:
@@ -38,6 +47,8 @@ def main() -> None:
     a.output_dir.mkdir(parents=True, exist_ok=True)
 
     from denoiser import pretrained
+
+    failed = 0
 
     for name in a.models:
         loader = getattr(pretrained, name)
@@ -55,15 +66,20 @@ def main() -> None:
         import onnxruntime as ort
 
         sess = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
-        for trial in range(3):
-            x = np.random.randn(1, 1, a.window).astype(np.float32)
+        rng = np.random.default_rng(0)
+        for trial, n in enumerate((a.window, a.window, 50_000, 120_000)):
+            # full windows, then short chunks zero-padded as the adapter's last window is
+            x = np.zeros((1, 1, a.window), dtype=np.float32)
+            x[..., :n] = rng.standard_normal(n)
             with torch.no_grad():
                 ref = model(torch.from_numpy(x)).numpy()
-            got = sess.run(None, {"noisy": x})[0]
-            err = float(np.abs(ref - got).max())
-            corr = float(np.corrcoef(ref.ravel(), got.ravel())[0, 1])
-            print(f"  parity trial {trial}: max abs err={err:.2e} correlation={corr:.8f} "
-                  f"{'PASS' if err < 1e-3 and corr > 0.9999 else 'FAIL'}")
+            m = compare(ref, sess.run(None, {"noisy": x})[0])
+            ok = passes(m, REL_PEAK, MIN_SI_SDR_DB)
+            failed += not ok
+            print(f"  parity trial {trial} ({n} samples): {describe(m)} {'PASS' if ok else 'FAIL'}")
+    if failed:
+        sys.exit(f"parity FAILED on {failed} input(s)")
+    print("parity PASSED")
 
 
 if __name__ == "__main__":
