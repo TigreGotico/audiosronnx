@@ -51,6 +51,9 @@ jobs:
             uv pip install -p .export-venv/bin/python -c constraints.txt clearvoice
           fi
           .export-venv/bin/python -c "import torch, numpy; print('torch', torch.__version__, 'numpy', numpy.__version__); assert torch.__version__.split('+')[0] == '2.9.1'"
+      - name: Diagnose (temporary)
+        if: matrix.model == 'mossformer2ss'
+        run: .export-venv/bin/python conversion/_diag_mossformer2ss.py
       - name: Export and compare with upstream
         run: |
           if [ "${{ matrix.model }}" = "metadenoiser-master64" ]; then
