@@ -31,7 +31,6 @@ from pathlib import Path
 
 import numpy as np
 import torch
-
 from _parity import compare, describe, passes
 
 WINDOW = 32_000        # 2 s at 16 kHz
@@ -99,7 +98,7 @@ def main() -> None:
     sess_plain = ort.InferenceSession(str(path), plain, providers=["CPUExecutionProvider"])
     try:
         wrapped64 = copy.deepcopy(wrapped).double()
-    except Exception as exc:  # diagnostic only
+    except Exception as exc:  # noqa: BLE001 - diagnostic only
         print(f"  no float64 reference: {exc}")
         wrapped64 = None
 
@@ -119,7 +118,7 @@ def main() -> None:
                     ref64 = wrapped64(torch.from_numpy(x).double()).numpy()
                 print(f"    torch fp32 vs torch fp64 (fp32 noise floor): {describe(compare(ref64, ref))}")
                 print(f"    ONNX vs torch fp64: {describe(compare(ref64, sess.run(None, {'mix': x})[0]))}")
-            except Exception as exc:  # diagnostic only
+            except Exception as exc:  # noqa: BLE001 - diagnostic only
                 print(f"    no float64 reference: {exc}")
                 wrapped64 = None
 
@@ -149,10 +148,10 @@ def probe_dynamic_length(wrapped, window: int, path: Path) -> None:
             try:
                 got = sess.run(None, {"mix": x})[0]
                 info = describe(compare(ref, got)) if got.shape == ref.shape else f"shape {got.shape} != {ref.shape}"
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - reported, not raised
                 info = f"ORT error: {str(exc).splitlines()[0][:200]}"
             print(f"  dynamic-length probe (traced at {window}) at {n} samples: {info}")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the probe is informational
         print(f"  dynamic-length probe failed: {exc}")
     finally:
         path.unlink(missing_ok=True)

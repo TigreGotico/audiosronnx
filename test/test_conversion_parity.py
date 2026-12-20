@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "conversion"))
-from _parity import compare, passes, si_sdr  # noqa: E402
+from _parity import compare, passes, si_sdr
 
 
 def test_si_sdr_of_known_noise_level():

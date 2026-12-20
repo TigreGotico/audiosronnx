@@ -27,7 +27,6 @@ from pathlib import Path
 
 import numpy as np
 import torch
-
 from _parity import compare, describe, passes
 
 WINDOW = 160_000        # 10 s at 16 kHz
