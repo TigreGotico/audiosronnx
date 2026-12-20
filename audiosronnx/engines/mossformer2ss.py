@@ -22,7 +22,7 @@ Levels
 As upstream does, the input is peak-normalised before the model. Each source is then
 scaled to the RMS of the input.
 
-ONNX artifact: ``OpenVoiceOS-Model-Exports/mossformer2-ss`` (Apache-2.0).
+ONNX artifact: ``OpenVoiceOS-Model-Exports/mossformer2-ss-onnx`` (Apache-2.0).
 
 Reference
 ---------
@@ -41,7 +41,7 @@ from audiosronnx.base import EngineEntry, Separator, register_engine
 from audiosronnx.resolver import resolve
 from audiosronnx.separation import best_permutation, main_voice as pick_main_voice
 
-_HF_REPO = "OpenVoiceOS-Model-Exports/mossformer2-ss"
+_HF_REPO = "OpenVoiceOS-Model-Exports/mossformer2-ss-onnx"
 # None until the export is uploaded: an unpinned download is refused.
 _HF_REVISION: Optional[str] = None
 _ONNX = "mossformer2_ss_16k.onnx"
@@ -171,7 +171,7 @@ register_engine(EngineEntry(
     description=(
         "MossFormer2_SS_16K (ClearerVoice-Studio): splits a two-voice mixture into two "
         "signals at 16 kHz, over a fixed 2 s window with permutation alignment between "
-        "windows. ONNX from OpenVoiceOS-Model-Exports/mossformer2-ss."
+        "windows. ONNX from OpenVoiceOS-Model-Exports/mossformer2-ss-onnx."
     ),
     input_sample_rate=_SR,
     output_sample_rate=_SR,

@@ -35,7 +35,7 @@ never a runtime dependency.
 | `OpenVoiceOS-Model-Exports/gtcrn` | `gtcrn_simple.onnx` |
 | `OpenVoiceOS-Model-Exports/frcrn` | `frcrn.onnx` |
 | `OpenVoiceOS-Model-Exports/mossformer2` | `mossformer2_48k.onnx` |
-| `OpenVoiceOS-Model-Exports/mossformer2-ss` | `mossformer2_ss_16k.onnx` (pending upload) |
+| `OpenVoiceOS-Model-Exports/mossformer2-ss-onnx` | `mossformer2_ss_16k.onnx` (pending upload) |
 | `OpenVoiceOS-Model-Exports/mpsenet` | `mpsenet_dns.onnx`, `mpsenet.onnx` |
 | `OpenVoiceOS-Model-Exports/voiceisolator` | `step.onnx`, `enroll.onnx`, `config.json` per model: CPU `/`, `int8/`, `agent/`, `agent/int8/`; 555 M `large/`, `large/agent/` (+ `step.onnx.data`) |
 
