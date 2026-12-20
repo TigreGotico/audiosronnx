@@ -54,7 +54,10 @@ def main() -> None:
     fired: list = []
     taps_at.update({"to_qk0": flash0.to_qk, "to_hidden0": flash0.to_hidden, "to_out0": flash0.to_out})
     for name, mod in taps_at.items():
-        mod.register_forward_hook(lambda m, i, o, name=name: (taps.append(o), fired.append(name)))
+        def hook(m, i, o, name=name):
+            taps.append(o)
+            fired.append(name)
+        mod.register_forward_hook(hook)
 
     class Wrap(torch.nn.Module):
         def __init__(self, m):
