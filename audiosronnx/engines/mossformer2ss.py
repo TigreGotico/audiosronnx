@@ -42,8 +42,7 @@ from audiosronnx.resolver import resolve
 from audiosronnx.separation import best_permutation, main_voice as pick_main_voice
 
 _HF_REPO = "OpenVoiceOS-Model-Exports/mossformer2-ss-onnx"
-# None until the export is uploaded: an unpinned download is refused.
-_HF_REVISION: Optional[str] = None
+_HF_REVISION: Optional[str] = "c08343b67a85f70fbbf0d9481c645dd816f8d4a0"
 _ONNX = "mossformer2_ss_16k.onnx"
 
 _SR = 16000
@@ -99,10 +98,6 @@ class MossFormer2SSAdapter(Separator):
     def _ensure_models(self) -> None:
         if self._sess is not None:
             return
-        if self._onnx_path is None and self._revision is None:
-            raise FileNotFoundError(
-                f"no published revision of {_HF_REPO} is pinned yet. Export the graph with "
-                "conversion/export_mossformer2ss.py and pass onnx_path=..., or pass revision=...")
         import onnxruntime as ort
 
         opts = ort.SessionOptions()

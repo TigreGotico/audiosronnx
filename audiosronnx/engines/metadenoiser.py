@@ -42,7 +42,7 @@ from audiosronnx.base import Denoiser, EngineEntry, register_engine
 from audiosronnx.resolver import resolve
 
 _HF_REPO = "OpenVoiceOS-Model-Exports/metadenoiser"
-_HF_REVISION: Optional[str] = "9a648aa278202de97d909dc82595e0899ccf4c66"
+_HF_REVISION: Optional[str] = "3265af0661338cc4c85a0a7b99a9552c20ec19e0"
 #: ``model`` alias -> onnx filename. dns64 is the larger, higher-quality variant;
 #: master64 is the same network trained on a larger mix (DNS + Valentini).
 _MODELS: Dict[str, str] = {

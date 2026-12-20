@@ -253,8 +253,3 @@ def test_loaders_keep_the_kinds_apart():
         load_denoise("mossformer2ss")
     with pytest.raises(ValueError):
         load_sr("mossformer2ss")
-
-
-def test_unpublished_weights_give_a_clear_error():
-    with pytest.raises(FileNotFoundError, match="onnx_path"):
-        load_separate()._ensure_models()

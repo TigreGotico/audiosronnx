@@ -24,7 +24,7 @@ sources, rate = sep.separate("two_talkers.wav")    # list of two float32 arrays,
 
 `separate(audio, sample_rate=None)` accepts the same inputs as `denoise`. It returns the sources at the engine rate (16 kHz). Input at another rate is resampled. The sources have the length of the resampled input. Empty input gives empty sources.
 
-The graph is not uploaded yet. Until the upload, a download is refused with an error that names the options. Export the graph with `conversion/export_mossformer2ss.py` and load it with `load_separate("mossformer2ss", onnx_path="mossformer2_ss_16k.onnx")`.
+The engine downloads `mossformer2_ss_16k.onnx` from `OpenVoiceOS-Model-Exports/mossformer2-ss-onnx` at a pinned revision. To use a local export, pass `onnx_path`: `load_separate("mossformer2ss", onnx_path="mossformer2_ss_16k.onnx")`.
 
 ## Windows and source order
 
