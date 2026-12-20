@@ -7,9 +7,9 @@ signals at 16 kHz. The graph is waveform to waveform::
 
 Fixed window
 ------------
-MossFormer's group attention reshapes the sequence into fixed groups, and that reshape
-captures the traced length. The published graph therefore takes a fixed 2 s window, the
-same window that upstream decodes with. The adapter slides it with a crossfaded overlap.
+A graph traced with a dynamic time axis does not match torch at lengths above its trace
+length. The published graph therefore takes a fixed 2 s window, the same window that
+upstream decodes with. The adapter slides it with a crossfaded overlap.
 
 Source order
 ------------

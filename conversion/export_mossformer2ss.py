@@ -5,10 +5,11 @@ two ``[B, T]`` tensors; this script stacks them into one output::
 
     mix[1, 32000]  ->  sources[1, 2, 32000]
 
-**Fixed window.** MossFormer's group attention reshapes the sequence into fixed groups, and
-that reshape captures the traced length, so a dynamic-length graph runs only at its trace
-size. The default is 2 s (32000 samples at 16 kHz), the window that upstream decodes with.
-The adapter slides that window with a crossfaded overlap and zero-pads the last window.
+**Fixed window.** A graph traced at 32000 samples with a dynamic time axis matches torch at
+24000 samples (110 dB SI-SDR) but not at 48000 (-11 dB), so the graph takes a fixed window;
+``probe_dynamic_length`` repeats that measurement on each export. The default is 2 s
+(32000 samples at 16 kHz), the window that upstream decodes with. The adapter slides that
+window with a crossfaded overlap and zero-pads the last window.
 
 **GroupNorm.** Each ``GroupNorm(1, C)`` is exported as :class:`StableGroupNorm`, the same
 function written so that ONNX Runtime computes its statistics in fp32 without a large
@@ -19,8 +20,9 @@ which upstream's decode loop does, live in the adapter.
 
 **Parity.** The script exits non-zero when the graph does not match torch. The inputs are
 peak-normalised, as the adapter feeds them, and include short chunks zero-padded to the
-window, as the adapter's last window is. The tolerance is relative to the peak of the torch
-output, plus a floor on the SI-SDR of the ONNX output against torch (see ``REL_PEAK``).
+window, as the adapter's last window is. The gate is the max error relative to the peak of
+the torch output and the SI-SDR of the ONNX output against torch (see ``REL_PEAK``). Each
+input also reports torch fp32 against torch fp64, the noise floor of fp32 itself.
 
 Usage::
 
@@ -39,17 +41,22 @@ from _parity import compare, describe, passes
 
 WINDOW = 32_000        # 2 s at 16 kHz
 SR = 16_000
-REL_PEAK = 1e-4
-MIN_SI_SDR_DB = 60.0
+# The gate sits between the fp32 noise floor and the export defect it must catch, both
+# measured on these inputs. Floor (torch fp32 against torch fp64): SI-SDR >= 84 dB, error
+# <= 7e-5 of the peak; the ONNX graph with StableGroupNorm: SI-SDR >= 82 dB, error <= 1.3e-4.
+# Defect (stock GroupNorm export): SI-SDR 48-62 dB, error 1.7e-3 to 8.5e-3 of the peak.
+REL_PEAK = 1e-3
+MIN_SI_SDR_DB = 70.0
 
 
 class StableGroupNorm(torch.nn.Module):
     """``nn.GroupNorm(1, C)`` on ``[B, C, L]`` with a two-pass, two-stage reduction.
 
-    The stock export normalises all ``C * L`` (2 M) values in one ONNX reduction, and ONNX
-    Runtime's fp32 statistics over that many values are off by ~1e-3 relative, against
-    ~1e-6 for torch. Reducing over time first, then over channels, and subtracting the
-    mean before the variance keeps each sum short and free of cancellation.
+    The stock export reduces all ``C * L`` (2 M) values of the encoder output at once. In
+    ONNX Runtime that first norm alone drops the graph to 65 dB SI-SDR against torch, and
+    the output to 48-62 dB. Reducing over time first, then over channels, and subtracting
+    the mean before the variance keeps each sum short and free of cancellation: 111 dB
+    after the norm, at the fp32 noise floor.
     """
 
     def __init__(self, gn: torch.nn.GroupNorm):

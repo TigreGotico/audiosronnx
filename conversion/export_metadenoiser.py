@@ -30,10 +30,10 @@ import torch
 from _parity import compare, describe, passes
 
 WINDOW = 160_000        # 10 s at 16 kHz
-# Same gate as export_mossformer2ss.py: max abs error relative to the torch output peak,
-# and the SI-SDR of the ONNX output against torch.
-REL_PEAK = 1e-4
-MIN_SI_SDR_DB = 60.0
+# The gate of export_mossformer2ss.py, which states the measurements behind it. master64
+# measures SI-SDR >= 99 dB and error <= 2e-5 of the peak.
+REL_PEAK = 1e-3
+MIN_SI_SDR_DB = 70.0
 
 
 def main() -> None:

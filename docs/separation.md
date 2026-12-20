@@ -28,7 +28,7 @@ The graph is not uploaded yet. Until the upload, a download is refused with an e
 
 ## Windows and source order
 
-The network takes a fixed 2 s window (32000 samples), because MossFormer's group attention fixes the sequence length at export. The engine slides the window with a 0.5 s crossfaded overlap.
+The network takes a fixed 2 s window (32000 samples), because a graph exported with a dynamic length does not match PyTorch above the length it was traced at. The engine slides the window with a 0.5 s crossfaded overlap.
 
 The network does not keep a voice in the same output slot from one window to the next. Before a window joins the output, the engine compares its sources with the output so far over the overlap. It picks the order with the highest sum of correlations. A silent overlap keeps the order. Each output signal follows one voice for the whole recording.
 
@@ -64,7 +64,7 @@ voice, rate = sep.separate("two_talkers.wav")
 
 ## Export
 
-`conversion/export_mossformer2ss.py` writes `mossformer2_ss_16k.onnx` with the input `mix[1, 32000]` and the output `sources[1, 2, 32000]`. It prints the maximum absolute error and the correlation of each source between PyTorch and ONNX Runtime. The `Export ONNX` workflow runs the script on a CPU runner and attaches the graph as an artifact.
+`conversion/export_mossformer2ss.py` writes `mossformer2_ss_16k.onnx` with the input `mix[1, 32000]` and the output `sources[1, 2, 32000]`. It compares PyTorch and ONNX Runtime on full and zero-padded windows, and fails when the error is above 1e-3 of the peak or the SI-SDR is below 70 dB ([conversion](conversion.md#groupnorm-over-a-long-sequence-loses-fp32-precision)). The `Export ONNX` workflow runs the script on a CPU runner and attaches the graph as an artifact.
 
 ---
 
