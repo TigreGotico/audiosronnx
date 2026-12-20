@@ -147,6 +147,8 @@ class MossFormer2SSAdapter(Separator):
                 envelope[-_OVERLAP:] = ramp[::-1]
             out[:, start:start + chunk.size] += sources * envelope
             weight[start:start + chunk.size] += envelope
+            if start + _WINDOW >= n:
+                break
             start += stride
         out /= np.where(weight > 1e-8, weight, 1.0)
 

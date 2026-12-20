@@ -41,6 +41,11 @@ from _parity import compare, describe, passes
 
 WINDOW = 32_000        # 2 s at 16 kHz
 SR = 16_000
+CHECKPOINT_REPO = "alibabasglab/MossFormer2_SS_16K"
+CHECKPOINT_REVISION = "407cb030cd66340918ebb6c8cc63b18f8592cdbe"
+# ClearVoice loads the checkpoint from this directory, relative to the working directory,
+# and downloads it unpinned only when the directory has no ``last_best_checkpoint``.
+CHECKPOINT_DIR = Path("checkpoints/MossFormer2_SS_16K")
 # The gate sits between the fp32 noise floor and the export defect it must catch, both
 # measured on these inputs. Floor (torch fp32 against torch fp64): SI-SDR >= 84 dB, error
 # <= 7e-5 of the peak; the ONNX graph with StableGroupNorm: SI-SDR >= 82 dB, error <= 1.3e-4.
@@ -111,7 +116,9 @@ def main() -> None:
     torch.Tensor.cuda = lambda self, *args, **kw: self
 
     from clearvoice import ClearVoice
+    from huggingface_hub import snapshot_download
 
+    snapshot_download(CHECKPOINT_REPO, revision=CHECKPOINT_REVISION, local_dir=CHECKPOINT_DIR)
     cv = ClearVoice(task="speech_separation", model_names=["MossFormer2_SS_16K"])
     net = cv.models[0].model.eval()
     params = sum(p.numel() for p in net.parameters()) / 1e6

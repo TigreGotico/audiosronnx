@@ -80,7 +80,27 @@ def test_identity_graph_is_restored_exactly_across_windows():
     assert rate == _SR and a.size == b.size == n
     np.testing.assert_allclose(a, x, atol=2e-6)
     np.testing.assert_allclose(b, x, atol=2e-6)
-    assert eng._sess.calls == 5
+    assert eng._sess.calls == 4
+
+
+def test_input_that_ends_on_a_window_edge_runs_no_extra_window():
+    stride = _WINDOW - _OVERLAP
+    for n, windows in ((_WINDOW, 1), (_WINDOW + stride, 2), (_WINDOW + stride + 1, 3)):
+        eng = _engine(lambda w, call: [w, w])
+        eng.separate((0.4 * np.random.RandomState(4).randn(n)).astype(np.float32), _SR)
+        assert eng._sess.calls == windows, n
+
+
+def test_overlap_is_a_linear_crossfade_between_windows():
+    """Window k outputs the constant k + 1, so the overlap must ramp linearly from 1 to 2."""
+    stride = _WINDOW - _OVERLAP
+    n = _WINDOW + stride
+    eng = _engine(lambda w, call: [np.full(w.size, call + 1.0)] * 2)
+    (a, _), _ = eng.separate(np.full(n, 0.5, dtype=np.float32), _SR)
+    blend = 1.0 + np.linspace(0.0, 1.0, _OVERLAP)
+    expected = np.concatenate([np.ones(stride), blend, np.full(n - _WINDOW, 2.0)])
+    expected *= 0.5 / np.sqrt(np.mean(expected ** 2))     # the engine scales to the input RMS
+    np.testing.assert_allclose(a, expected, rtol=1e-5, atol=1e-6)
 
 
 def test_short_input_uses_one_window_and_keeps_its_length():
@@ -155,7 +175,8 @@ class _SpectralEmbedder:
 
     sample_rate = 8000
 
-    def embed(self, audio):
+    def embed(self, audio, sample_rate):
+        assert sample_rate == self.sample_rate
         spec = np.abs(np.fft.rfft(audio)) ** 2
         cut = int(1000 * audio.size / self.sample_rate)
         v = np.array([spec[:cut].sum(), spec[cut:].sum()])

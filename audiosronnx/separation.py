@@ -49,7 +49,8 @@ def voiced_energy(x: np.ndarray, rate: int, floor: float) -> float:
 
 def _embed(embedder, audio: np.ndarray, rate: int) -> np.ndarray:
     target = embedder.sample_rate
-    return embedder.embed(resample(np.asarray(audio, dtype=np.float32), rate, target))
+    return embedder.embed(
+        resample(np.asarray(audio, dtype=np.float32), rate, target), sample_rate=target)
 
 
 def main_voice(
@@ -62,7 +63,8 @@ def main_voice(
 
     With ``enrollment`` (a path, or an array at ``rate``) the pick is the source whose
     speaker vector has the highest cosine to the enrollment vector. ``embedder`` is a
-    ``speakeronnx`` model alias, or any object with ``embed(array)`` and ``sample_rate``.
+    ``speakeronnx`` model alias, or any object with ``embed(array, sample_rate=...)`` and
+    ``sample_rate``. The array it gets is already at its ``sample_rate``.
     That path needs the ``speaker`` extra.
 
     Without ``enrollment`` the pick is the source with the most voiced energy. A frame is

@@ -30,7 +30,7 @@ The graph is not uploaded yet. Until the upload, a download is refused with an e
 
 The network takes a fixed 2 s window (32000 samples), because a graph exported with a dynamic length does not match PyTorch above the length it was traced at. The engine slides the window with a 0.5 s crossfaded overlap.
 
-The network does not keep a voice in the same output slot from one window to the next. Before a window joins the output, the engine compares its sources with the output so far over the overlap. It picks the order with the highest sum of correlations. A silent overlap keeps the order. Each output signal follows one voice for the whole recording.
+The network does not keep a voice in the same output slot from one window to the next. Before a window joins the output, the engine compares its sources with the output so far over the overlap. It picks the order with the highest sum of correlations. A silent overlap keeps the order, whether that order is right or not. The alignment is best effort: each output signal follows one voice while the overlaps carry speech that tells the voices apart.
 
 As upstream does, the engine peak-normalises the input before the network. It scales each source to the RMS of the input.
 
@@ -47,7 +47,7 @@ voice = main_voice(sources, rate, enrollment="me.wav")     # closest to the enro
 
 Without an enrollment clip, the pick is the source with the most voiced energy. A 20 ms frame is voiced when its RMS is within 20 dB of the loudest frame of any source. No model runs.
 
-With an enrollment clip (a path, or an array at `rate`), the pick is the source whose speaker vector has the highest cosine to the vector of the clip. `embedder` is a `speakeronnx` model alias. The default is `titanet-large`. An object with `embed(array)` and `sample_rate` also works. The vector path needs the `speaker` extra:
+With an enrollment clip (a path, or an array at `rate`), the pick is the source whose speaker vector has the highest cosine to the vector of the clip. `embedder` is a `speakeronnx` model alias. The default is `titanet-large`. An object with `embed(array, sample_rate=...)` and a `sample_rate` attribute also works. The function resamples each signal to that rate and passes the rate with it. The vector path needs the `speaker` extra:
 
 ```bash
 pip install 'audiosronnx[speaker]'
