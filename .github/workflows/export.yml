@@ -35,7 +35,7 @@ jobs:
       - name: Install the export tools
         run: |
           uv venv .export-venv
-          uv pip install -p .export-venv/bin/python --extra-index-url https://download.pytorch.org/whl/cpu torch==2.9.1
+          uv pip install -p .export-venv/bin/python --extra-index-url https://download.pytorch.org/whl/cpu torch==2.9.1 torchaudio==2.9.1
           uv pip install -p .export-venv/bin/python numpy onnx onnxruntime huggingface_hub
           if [ "${{ matrix.model }}" = "metadenoiser-master64" ]; then
             uv pip install -p .export-venv/bin/python denoiser
