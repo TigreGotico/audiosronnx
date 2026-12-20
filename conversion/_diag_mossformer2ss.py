@@ -33,7 +33,6 @@ def sin_cos_accuracy() -> None:
 
 
 def main() -> None:
-    sin_cos_accuracy()
     original = torch.load
     torch.load = lambda *args, **kw: original(*args, **{**kw, "map_location": "cpu"})
     torch.nn.Module.cuda = lambda self, *args, **kw: self
@@ -41,11 +40,12 @@ def main() -> None:
     from clearvoice import ClearVoice
 
     net = ClearVoice(task="speech_separation", model_names=["MossFormer2_SS_16K"]).models[0].model.eval()
+    print(type(net).__name__)
     import rotary_embedding_torch
     print("rotary_embedding_torch", getattr(rotary_embedding_torch, "__version__", "?"))
-    mn = net.model.mask_net
+    mn = net.mask_net
     blocks = mn.mdl.intra_mdl.mossformerM
-    taps_at = {"enc": net.model.enc, "pos_enc": mn.pos_enc, "conv1d_encoder": mn.conv1d_encoder,
+    taps_at = {"enc": net.enc, "pos_enc": mn.pos_enc, "conv1d_encoder": mn.conv1d_encoder,
                "flash0": blocks.layers[0], "fsmn0": blocks.fsmn[0], "flash1": blocks.layers[1],
                "flash11": blocks.layers[11], "flash23": blocks.layers[23], "mdl": mn.mdl,
                "mask_net": mn}
