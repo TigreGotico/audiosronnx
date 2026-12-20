@@ -10,6 +10,10 @@ that reshape captures the traced length, so a dynamic-length graph runs only at 
 size. The default is 2 s (32000 samples at 16 kHz), the window that upstream decodes with.
 The adapter slides that window with a crossfaded overlap and zero-pads the last window.
 
+**GroupNorm.** Each ``GroupNorm(1, C)`` is exported as :class:`StableGroupNorm`, the same
+function written so that ONNX Runtime computes its statistics in fp32 without a large
+error; see the class for the measurement.
+
 The graph holds the network only. Peak normalisation before it and the RMS scaling after it,
 which upstream's decode loop does, live in the adapter.
 
@@ -37,6 +41,40 @@ WINDOW = 32_000        # 2 s at 16 kHz
 SR = 16_000
 REL_PEAK = 1e-4
 MIN_SI_SDR_DB = 60.0
+
+
+class StableGroupNorm(torch.nn.Module):
+    """``nn.GroupNorm(1, C)`` on ``[B, C, L]`` with a two-pass, two-stage reduction.
+
+    The stock export normalises all ``C * L`` (2 M) values in one ONNX reduction, and ONNX
+    Runtime's fp32 statistics over that many values are off by ~1e-3 relative, against
+    ~1e-6 for torch. Reducing over time first, then over channels, and subtracting the
+    mean before the variance keeps each sum short and free of cancellation.
+    """
+
+    def __init__(self, gn: torch.nn.GroupNorm):
+        super().__init__()
+        self.eps = gn.eps
+        self.weight = gn.weight
+        self.bias = gn.bias
+
+    def forward(self, x):
+        mean = x.mean(dim=2, keepdim=True).mean(dim=1, keepdim=True)
+        xc = x - mean
+        var = (xc * xc).mean(dim=2, keepdim=True).mean(dim=1, keepdim=True)
+        return xc / torch.sqrt(var + self.eps) * self.weight[:, None] + self.bias[:, None]
+
+
+def stable_group_norms(module: torch.nn.Module) -> int:
+    """Replace each ``GroupNorm(1, C)`` in ``module`` in place; returns the count."""
+    count = 0
+    for name, child in module.named_children():
+        if isinstance(child, torch.nn.GroupNorm) and child.num_groups == 1:
+            setattr(module, name, StableGroupNorm(child))
+            count += 1
+        else:
+            count += stable_group_norms(child)
+    return count
 
 
 def test_inputs(window: int) -> list:
@@ -79,11 +117,16 @@ def main() -> None:
         def forward(self, mix):
             return torch.stack(self.m(mix), dim=1)
 
-    wrapped = Wrap(net).eval()
+    wrapped = Wrap(net).eval()               # the upstream reference
+    exported = copy.deepcopy(wrapped)
+    replaced = stable_group_norms(exported)
     dummy = torch.randn(1, a.window)
+    with torch.no_grad():
+        print(f"replaced {replaced} GroupNorm(1, C); torch with them vs upstream torch: "
+              f"{describe(compare(wrapped(dummy).numpy(), exported(dummy).numpy()))}")
     path = a.output_dir / "mossformer2_ss_16k.onnx"
     torch.onnx.export(
-        wrapped, (dummy,), str(path),
+        exported, (dummy,), str(path),
         input_names=["mix"], output_names=["sources"],
         dynamic_axes={"mix": {0: "batch"}, "sources": {0: "batch"}},   # batch only
         opset_version=17, do_constant_folding=False, dynamo=False)
@@ -122,19 +165,19 @@ def main() -> None:
                 print(f"    no float64 reference: {exc}")
                 wrapped64 = None
 
-    probe_dynamic_length(wrapped, a.window, a.output_dir / "probe_dynamic.onnx")
+    probe_dynamic_length(wrapped, exported, a.window, a.output_dir / "probe_dynamic.onnx")
     if failed:
         sys.exit(f"parity FAILED on {failed} input(s)")
     print("parity PASSED")
 
 
-def probe_dynamic_length(wrapped, window: int, path: Path) -> None:
+def probe_dynamic_length(wrapped, exported, window: int, path: Path) -> None:
     """Report how a time-dynamic export behaves at lengths other than the trace length."""
     import onnxruntime as ort
 
     try:
         torch.onnx.export(
-            wrapped, (torch.randn(1, window),), str(path),
+            exported, (torch.randn(1, window),), str(path),
             input_names=["mix"], output_names=["sources"],
             dynamic_axes={"mix": {0: "batch", 1: "time"}, "sources": {0: "batch", 2: "time"}},
             opset_version=17, do_constant_folding=False, dynamo=False)

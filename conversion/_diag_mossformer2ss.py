@@ -40,7 +40,8 @@ def main() -> None:
     from clearvoice import ClearVoice
 
     net = ClearVoice(task="speech_separation", model_names=["MossFormer2_SS_16K"]).models[0].model.eval()
-    print(type(net).__name__)
+    from export_mossformer2ss import stable_group_norms
+    print("replaced", stable_group_norms(net))
     import rotary_embedding_torch
     print("rotary_embedding_torch", getattr(rotary_embedding_torch, "__version__", "?"))
     mn = net.mask_net
@@ -75,7 +76,7 @@ def main() -> None:
         w(torch.randn(1, WINDOW))
     names = list(fired)
     with tempfile.TemporaryDirectory() as d:
-        for fold in (False, True):
+        for fold in (False,):
             path = str(Path(d) / f"m{fold}.onnx")
             torch.onnx.export(w, (torch.randn(1, WINDOW),), path, input_names=["mix"],
                               opset_version=17, do_constant_folding=fold, dynamo=False)
