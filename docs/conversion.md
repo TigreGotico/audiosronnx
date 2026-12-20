@@ -35,6 +35,7 @@ never a runtime dependency.
 | `OpenVoiceOS-Model-Exports/gtcrn` | `gtcrn_simple.onnx` |
 | `OpenVoiceOS-Model-Exports/frcrn` | `frcrn.onnx` |
 | `OpenVoiceOS-Model-Exports/mossformer2` | `mossformer2_48k.onnx` |
+| `OpenVoiceOS-Model-Exports/mossformer2-ss-onnx` | `mossformer2_ss_16k.onnx` (pending upload) |
 | `OpenVoiceOS-Model-Exports/mpsenet` | `mpsenet_dns.onnx`, `mpsenet.onnx` |
 | `OpenVoiceOS-Model-Exports/voiceisolator` | `step.onnx`, `enroll.onnx`, `config.json` per model: CPU `/`, `int8/`, `agent/`, `agent/int8/`; 555 M `large/`, `large/agent/` (+ `step.onnx.data`) |
 
@@ -54,6 +55,10 @@ and `config.json`. `load_denoise("voiceisolator", model_dir=...)` loads a local 
 `conversion/check_voiceisolator.py <dir> <speech.wav>` compares an export with upstream's
 PyTorch streaming step on 14 s of audio, past the point where its 10 s rings wrap.
 
+The `Export ONNX` workflow (`.github/workflows/export.yml`) runs `export_metadenoiser.py --models master64` or `export_mossformer2ss.py` on a CPU runner. It installs torch 2.9.1 and the upstream package in the job only, and attaches the graph as an artifact. It uploads nothing to the Hub.
+
+Each script fails the job when a graph does not match torch. The gate is the maximum error relative to the peak of the torch output (at most 1e-3) and the SI-SDR of the ONNX output against torch (at least 70 dB). The fp32 noise floor, measured as torch fp32 against torch fp64 on the same inputs, is 84 dB or more; the GroupNorm defect below measures 48 to 62 dB.
+
 ## Validation
 
 A graph is not accepted on a successful export. Each is checked two ways:
@@ -70,7 +75,7 @@ the upstream pipeline.
 
 ## Export hazards
 
-Three failure modes that a naive parity check passes.
+Four failure modes that a naive parity check passes.
 
 ### Constant folding bakes in the traced length
 
@@ -91,6 +96,12 @@ any other length — loud rather than silent, but still fatal.
 The fix is a drop-in attention module that reuses the same `in_proj_weight` / `out_proj`
 weights and writes every reshape with `-1`. MP-SENet's published graph was exported that
 way; the replacement reproduces stock attention bit-identically.
+
+### GroupNorm over a long sequence loses fp32 precision
+
+`nn.GroupNorm(1, C)` on a `[B, C, L]` tensor reduces all `C * L` values at once. MossFormer2 applies it to the 512 x 3999 encoder output. In ONNX Runtime that norm alone drops the graph to 65 dB SI-SDR against torch, and the separated output to 48-62 dB. A correlation check still reads 0.9999999.
+
+`export_mossformer2ss.py` exports the same function as `StableGroupNorm`: it reduces over time, then over channels, and subtracts the mean before it computes the variance. The ONNX output is then at the fp32 noise floor (82-116 dB).
 
 ### The pipeline outside the graph
 

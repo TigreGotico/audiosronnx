@@ -18,6 +18,7 @@ from .api import (
     DEFAULT_DENOISER,
     DEFAULT_ENGINE,
     available_denoisers,
+    available_separators,
     load_denoise,
     load_sr,
 )
@@ -37,7 +38,8 @@ def _describe(name: str) -> None:
 
 def _cmd_list(args) -> int:
     denoisers = set(available_denoisers())
-    sr_engines = [n for n in available_models() if n not in denoisers]
+    separators = set(available_separators())
+    sr_engines = [n for n in available_models() if n not in denoisers | separators]
 
     print("super-resolution / bandwidth extension  (load_sr, audiosronnx upscale)")
     for name in sr_engines:
@@ -45,6 +47,10 @@ def _cmd_list(args) -> int:
     print()
     print("denoising  (load_denoise, audiosronnx denoise)")
     for name in sorted(denoisers):
+        _describe(name)
+    print()
+    print("speech separation  (load_separate)")
+    for name in sorted(separators):
         _describe(name)
     return 0
 

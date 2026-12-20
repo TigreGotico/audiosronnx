@@ -280,6 +280,7 @@ makes it a genuinely different failure mode to have available.
 ```python
 load_denoise("metadenoiser")                  # dns64
 load_denoise("metadenoiser", model="dns48")   # smaller model
+load_denoise("metadenoiser", model="master64") # same size as dns64, larger training mix
 ```
 
 **Its weights are CC-BY-NC-4.0**: research and non-commercial use only. That covers the
@@ -386,4 +387,4 @@ so they do not need a separate denoise pass.
 
 ---
 
-[← Prev](index.md) · [Home](index.md) · [Next →](engines.md)
+[← Prev](index.md) · [Home](index.md) · [Next →](separation.md)

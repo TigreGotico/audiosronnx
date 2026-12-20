@@ -48,8 +48,9 @@ class EngineEntry:
     #: pip extras key (empty when the base install already covers the engine).
     extras: str = ""
     #: task family — ``"sr"`` (bandwidth-extension/super-resolution → 48 kHz),
-    #: ``"denoise"`` (noise removal, sample-rate preserving), or ``"enhance"``
-    #: (holistic restoration). ``load_sr`` / ``load_denoise`` filter on this.
+    #: ``"denoise"`` (noise removal, sample-rate preserving), ``"enhance"``
+    #: (holistic restoration) or ``"separate"`` (one signal per speaker).
+    #: ``load_sr`` / ``load_denoise`` / ``load_separate`` filter on this.
     kind: str = "sr"
 
 
@@ -212,6 +213,44 @@ class Denoiser(abc.ABC):
             self.denoise_file(src, dst)
             written.append(dst)
         return written
+
+    @property
+    def sample_rate(self) -> int:
+        """Native sample rate in Hz."""
+        return self.input_sample_rate
+
+
+class Separator(abc.ABC):
+    """Abstract base for speech-separation adapters.
+
+    A separator splits a mixture of voices into one signal per speaker. Subclasses
+    implement :meth:`_separate_array`, which maps a mono float32 array at any rate to a
+    list of equally long arrays at the model's native rate. The public :meth:`separate`
+    returns ``(sources, rate)``.
+    """
+
+    #: Native sample rate the model runs at (Hz); input is resampled to this.
+    input_sample_rate: int = 16000
+    #: Number of sources the model returns.
+    num_sources: int = 2
+
+    def __init__(self, **cfg):
+        self._cfg = cfg
+
+    @abc.abstractmethod
+    def _separate_array(self, audio: np.ndarray, sample_rate: int) -> List[np.ndarray]:
+        """Separate mono float32 ``audio`` at ``sample_rate`` into one array per source."""
+
+    def separate(
+        self, audio: AudioLike, sample_rate: Optional[int] = None
+    ) -> Tuple[List[np.ndarray], int]:
+        """Separate a mixture. Returns ``(sources, rate)`` at the model's native rate."""
+        x, sr = load_audio(audio, sample_rate)
+        if x.size == 0:
+            empty = [np.zeros(0, dtype=np.float32) for _ in range(self.num_sources)]
+            return empty, self.input_sample_rate
+        sources = self._separate_array(np.ascontiguousarray(x, dtype=np.float32), sr)
+        return [np.ascontiguousarray(s, dtype=np.float32) for s in sources], self.input_sample_rate
 
     @property
     def sample_rate(self) -> int:

@@ -1,4 +1,4 @@
-"""Export the Facebook/Meta Research denoiser (dns48 / dns64) to ONNX.
+"""Export the Facebook/Meta Research denoiser (dns48 / dns64 / master64) to ONNX.
 
 A causal Demucs working on the waveform: convolutional encoder/decoder around an LSTM
 bottleneck, with no spectral front-end. Amplitude normalisation and the internal length
@@ -10,33 +10,47 @@ the length it was traced at — measured max abs err 3.6e-07 at the traced lengt
 elsewhere, with the output shape frozen. These graphs are therefore exported at a fixed
 10 s window and the adapter slides that window with a crossfaded overlap.
 
+The script exits non-zero when a graph does not match torch.
+
 The weights are **CC-BY-NC-4.0**.
 
 Usage::
 
     python export_metadenoiser.py --output-dir ./out/metadenoiser
+    python export_metadenoiser.py --models master64 --output-dir ./out/metadenoiser
 """
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 import numpy as np
 import torch
+from _parity import compare, describe, passes
 
 WINDOW = 160_000        # 10 s at 16 kHz
+# The gate of export_mossformer2ss.py, which states the measurements behind it. master64
+# measures SI-SDR >= 99 dB and error <= 2e-5 of the peak.
+REL_PEAK = 1e-3
+MIN_SI_SDR_DB = 70.0
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--output-dir", type=Path, default=Path("./out/metadenoiser"))
     ap.add_argument("--window", type=int, default=WINDOW)
+    ap.add_argument("--models", nargs="+", default=["dns64", "dns48", "master64"],
+                    choices=["dns64", "dns48", "master64"])
     a = ap.parse_args()
     a.output_dir.mkdir(parents=True, exist_ok=True)
 
-    from denoiser.pretrained import dns48, dns64
+    from denoiser import pretrained
 
-    for name, loader in (("dns64", dns64), ("dns48", dns48)):
+    failed = 0
+
+    for name in a.models:
+        loader = getattr(pretrained, name)
         model = loader().eval()
         params = sum(p.numel() for p in model.parameters()) / 1e6
         dummy = torch.randn(1, 1, a.window)
@@ -51,13 +65,20 @@ def main() -> None:
         import onnxruntime as ort
 
         sess = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
-        for trial in range(3):
-            x = np.random.randn(1, 1, a.window).astype(np.float32)
+        rng = np.random.default_rng(0)
+        for trial, n in enumerate((a.window, a.window, 50_000, 120_000)):
+            # full windows, then short chunks zero-padded as the adapter's last window is
+            x = np.zeros((1, 1, a.window), dtype=np.float32)
+            x[..., :n] = rng.standard_normal(n)
             with torch.no_grad():
                 ref = model(torch.from_numpy(x)).numpy()
-            err = float(np.abs(ref - sess.run(None, {"noisy": x})[0]).max())
-            print(f"  parity trial {trial}: max abs err={err:.2e} "
-                  f"{'PASS' if err < 1e-3 else 'FAIL'}")
+            m = compare(ref, sess.run(None, {"noisy": x})[0])
+            ok = passes(m, REL_PEAK, MIN_SI_SDR_DB)
+            failed += not ok
+            print(f"  parity trial {trial} ({n} samples): {describe(m)} {'PASS' if ok else 'FAIL'}")
+    if failed:
+        sys.exit(f"parity FAILED on {failed} input(s)")
+    print("parity PASSED")
 
 
 if __name__ == "__main__":

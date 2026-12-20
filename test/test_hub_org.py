@@ -18,7 +18,11 @@ def _repo_ids():
 
 def test_repo_ids_use_new_org():
     ids = _repo_ids()
-    assert len(ids) == 19
+    assert len(ids) == 20
     for engine, repo_id in ids.items():
         assert repo_id.startswith("OpenVoiceOS-Model-Exports/"), (engine, repo_id)
         assert "TigreGotico/audiosronnx-" not in repo_id, (engine, repo_id)
+
+
+def test_separation_repo_id():
+    assert _repo_ids()["mossformer2ss"] == "OpenVoiceOS-Model-Exports/mossformer2-ss-onnx"

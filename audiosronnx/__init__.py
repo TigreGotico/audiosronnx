@@ -14,12 +14,20 @@ Quick start::
 Engines are downloaded on first use from Hugging Face Hub and cached under an XDG
 data directory. ``load_sr("novasr")`` selects the tiny fast engine instead.
 """
-from .api import load_sr, load_denoise, available_denoisers
+from .api import (
+    available_denoisers,
+    available_separators,
+    load_denoise,
+    load_separate,
+    load_sr,
+)
+from .separation import main_voice
 from .base import (
     ENGINE_REGISTRY,
     OUTPUT_SAMPLE_RATE,
     Denoiser,
     EngineEntry,
+    Separator,
     SRModel,
     available_models,
     get_engine,
@@ -30,10 +38,14 @@ from .version import __version__
 __all__ = [
     "load_sr",
     "load_denoise",
+    "load_separate",
+    "main_voice",
     "available_models",
     "available_denoisers",
+    "available_separators",
     "SRModel",
     "Denoiser",
+    "Separator",
     "EngineEntry",
     "ENGINE_REGISTRY",
     "register_engine",

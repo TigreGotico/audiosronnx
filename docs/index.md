@@ -9,10 +9,11 @@ see: ../README.md
 
 audiosronnx removes noise from speech and extends narrowband speech to 48 kHz, with ONNX Runtime and no torch.
 
-The library does two jobs, with two entry points:
+The library does three jobs, with three entry points:
 
 - **Denoising** (`load_denoise`) removes background noise and keeps the engine's sample rate. Use it when the band is good but the recording has noise.
 - **Bandwidth extension** (`load_sr`) adds high-frequency content that is not in the input, and always gives 48 kHz. Use it on narrowband sources: 8 kHz telephony, 16 kHz recordings, low-fidelity TTS.
+- **Separation** (`load_separate`) splits a mixture of voices into one signal for each voice. See [separation.md](separation.md).
 
 Denoise first, then extend. If you extend first, the extender builds a high band from the noise.
 
@@ -35,8 +36,9 @@ print(rate, wide_rate, wide.shape)
 | Page | Contents |
 | :--- | :--- |
 | [denoising.md](denoising.md) | Every denoise engine, the measured board, and how to choose one |
+| [separation.md](separation.md) | Splitting voices apart (`load_separate`) and picking the main voice |
 | [engines.md](engines.md) | Every bandwidth-extension engine: architecture, rates, size, options, precision |
-| [api.md](api.md) | `load_sr`, `load_denoise`, the `SRModel` and `Denoiser` contracts, the registry |
+| [api.md](api.md) | `load_sr`, `load_denoise`, `load_separate`, the `SRModel`, `Denoiser` and `Separator` contracts, the registry |
 | [cli.md](cli.md) | Command-line reference |
 | [custom-engines.md](custom-engines.md) | Register your own engine |
 | [conversion.md](conversion.md) | How the ONNX graphs are made and checked |
