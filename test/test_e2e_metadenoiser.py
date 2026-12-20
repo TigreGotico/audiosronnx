@@ -33,7 +33,7 @@ def test_all_variants_selectable():
 
 
 def test_master64_missing_from_pinned_revision_gives_a_clear_error(monkeypatch):
-    """Until the file is uploaded, the hub answers 404; the user must see why."""
+    """A revision without the file makes the hub answer 404; the user must see why."""
     from huggingface_hub.errors import EntryNotFoundError
 
     def not_found(*args, **kwargs):
