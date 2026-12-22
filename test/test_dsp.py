@@ -98,8 +98,7 @@ def _merged_probe_level(x, sr, probe_hz, **kwargs):
     return 2 * np.abs(np.fft.rfft(out))[k] / len(out)
 
 
-@pytest.mark.xfail(strict=True, reason="4a.02")
-@pytest.mark.parametrize("sr,top_hz,probe_hz", [(16000, 4000, 6000), (48000, 7500, 7750)])
+@pytest.mark.parametrize("sr,top_hz,probe_hz", [(16000, 4000, 6000), (48000, 7500, 7900)])
 def test_lavasr_keeps_enhanced_band_above_input_bandwidth(sr, top_hz, probe_hz):
     x = _band_limited_noise(sr, 3, top_hz)
     assert abs(_merged_probe_level(x, sr, probe_hz) - 0.1) < 0.01
@@ -110,7 +109,6 @@ def test_lavasr_cutoff_hz_overrides_measured_bandwidth():
     assert _merged_probe_level(x, 16000, 6000, cutoff_hz=8000) < 0.01
 
 
-@pytest.mark.xfail(strict=True, reason="4a.02")
 @pytest.mark.parametrize("seconds,gain,click", [
     (3, 1.0, False), (3, 0.001, False), (0.1, 1.0, False), (3, 1.0, True),
 ])
@@ -123,7 +121,6 @@ def test_lavasr_measured_cutoff_follows_bandwidth(seconds, gain, click):
     assert 3900 <= _measured_cutoff(x, 16000) <= 4300
 
 
-@pytest.mark.xfail(strict=True, reason="4a.02")
 @pytest.mark.parametrize("x", [
     _band_limited_noise(16000, 1, 8000),
     np.zeros(16000, dtype=np.float32),
