@@ -129,7 +129,8 @@ def _add_denoise_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--engine", default=DEFAULT_DENOISER,
                         help=f"denoise engine (default: {DEFAULT_DENOISER})")
     parser.add_argument("--model", default=None,
-                        help="engine-specific checkpoint, e.g. dpdfnet8 or vb")
+                        help="engine-specific checkpoint, e.g. dpdfnet8 or vb (default for "
+                             "dpdfnet: from the input rate and bandwidth)")
 
 
 def build_parser() -> argparse.ArgumentParser:

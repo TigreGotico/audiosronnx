@@ -177,7 +177,7 @@ class Denoiser(abc.ABC):
     (already resampled to the model's native rate) to a cleaned array at that same
     rate. The public :meth:`denoise` returns ``(out, rate)`` where ``rate`` is the
     model's native rate; callers resample back to their target if they need to. An
-    adapter whose model depends on the input rate overrides :meth:`_output_rate`.
+    adapter whose output rate depends on the input rate overrides :meth:`_output_rate`.
     """
 
     #: Native sample rate the model runs at (Hz); input is resampled to this.

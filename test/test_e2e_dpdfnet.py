@@ -146,7 +146,6 @@ def test_default_denoiser_keeps_8k_speech(load_engine, speech8k_path):
     assert np.corrcoef(ref[:n], out[:n])[0, 1] >= 0.95
 
 
-@pytest.mark.xfail(strict=True, reason="the variant ignores the bandwidth of the clip")
 @pytest.mark.parametrize("clip", ["speech8k_path", "speech16k_path"])
 def test_default_denoiser_keeps_narrow_speech_in_a_48k_file(load_engine, request, clip):
     """Clean 8 or 16 kHz speech that arrives at 48 kHz keeps its level and waveform."""

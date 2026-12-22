@@ -112,13 +112,13 @@ def test_lavasr_cutoff_hz_overrides_measured_bandwidth():
 @pytest.mark.parametrize("seconds,gain,click", [
     (3, 1.0, False), (3, 0.001, False), (0.1, 1.0, False), (3, 1.0, True),
 ])
-def test_lavasr_measured_cutoff_follows_bandwidth(seconds, gain, click):
-    from audiosronnx.engines.lavasr import _measured_cutoff
+def test_measured_bandwidth_follows_bandwidth(seconds, gain, click):
+    from audiosronnx._bandwidth import measured_bandwidth
 
     x = gain * _band_limited_noise(16000, seconds, 4000)
     if click:
         x[len(x) // 2] = 0.99
-    assert 3900 <= _measured_cutoff(x, 16000) <= 4300
+    assert 3900 <= measured_bandwidth(x, 16000) <= 4300
 
 
 @pytest.mark.parametrize("x", [
@@ -126,20 +126,20 @@ def test_lavasr_measured_cutoff_follows_bandwidth(seconds, gain, click):
     np.zeros(16000, dtype=np.float32),
     np.zeros(1, dtype=np.float32),
 ])
-def test_lavasr_measured_cutoff_of_full_band_or_silence_is_nyquist(x):
-    from audiosronnx.engines.lavasr import _measured_cutoff
+def test_measured_bandwidth_of_full_band_or_silence_is_nyquist(x):
+    from audiosronnx._bandwidth import measured_bandwidth
 
-    assert _measured_cutoff(x, 16000) == 8000
+    assert measured_bandwidth(x, 16000) == 8000
 
 
 @pytest.mark.parametrize("seconds,speech_seconds", [(40, 1.6), (120, 1.8)])
-def test_lavasr_measured_cutoff_follows_short_speech_over_hum(seconds, speech_seconds):
-    from audiosronnx.engines.lavasr import _measured_cutoff
+def test_measured_bandwidth_follows_short_speech_over_hum(seconds, speech_seconds):
+    from audiosronnx._bandwidth import measured_bandwidth
 
     x = 0.001 * np.sin(2 * np.pi * 50 * np.arange(seconds * 16000) / 16000)
     speech = _band_limited_noise(16000, speech_seconds, 4000)
     x[16000:16000 + len(speech)] += speech
-    assert 3900 <= _measured_cutoff(x.astype(np.float32), 16000) <= 4300
+    assert 3900 <= measured_bandwidth(x.astype(np.float32), 16000) <= 4300
 
 
 def test_lavasr_enhancer_is_fed_48khz_audio():
@@ -170,7 +170,6 @@ def test_lavasr_enhancer_is_fed_48khz_audio():
     assert int(np.argmax(mel[:, mel.shape[1] // 2])) == 60
 
 
-@pytest.mark.xfail(strict=True, raises=ValueError, reason="scipy shrinks the window of a short clip")
 @pytest.mark.parametrize("denoise", [False, True])
 @pytest.mark.parametrize("size", [1, 2, 100, 400, 512])
 def test_lavasr_very_short_clip_has_the_right_length(size, denoise):
@@ -194,7 +193,6 @@ def test_lavasr_very_short_clip_has_the_right_length(size, denoise):
     assert np.isfinite(out).all()
 
 
-@pytest.mark.xfail(strict=True, reason="scipy shrinks the window of a short clip")
 def test_lavasr_stft_of_a_short_clip_is_that_of_the_zero_padded_clip():
     from audiosronnx.engines.lavasr import _stft
 

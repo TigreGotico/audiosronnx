@@ -29,7 +29,7 @@ float32 8000 3.0
 float32 48000 3.0
 ```
 
-A denoiser returns audio at the engine's own rate (`dpdfnet` chooses 8, 16 or 48 kHz from the input rate). A bandwidth extender always returns 48 kHz. The same jobs run from the command line:
+A denoiser returns audio at the engine's own rate (`dpdfnet` gives 8, 16 or 48 kHz, from the input rate). A bandwidth extender always returns 48 kHz. The same jobs run from the command line:
 
 ```bash
 audiosronnx denoise noisy.wav clean.wav
