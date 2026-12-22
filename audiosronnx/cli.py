@@ -68,15 +68,23 @@ def _cmd_probe(args) -> int:
     return 0
 
 
+def _load(loader, engine: str, kwargs: dict):
+    """Load an engine; an option or a value that it refuses is a usage error."""
+    try:
+        return loader(engine, **kwargs)
+    except (TypeError, ValueError) as exc:
+        build_parser().error(str(exc))
+
+
 def _cmd_upscale(args) -> int:
-    sr = load_sr(args.engine, **_engine_kwargs(args))
+    sr = _load(load_sr, args.engine, _engine_kwargs(args))
     out_path = sr.upscale_file(args.input, args.output)
     print(f"wrote {out_path} ({sr.output_sample_rate} Hz)")
     return 0
 
 
 def _cmd_upscale_dir(args) -> int:
-    sr = load_sr(args.engine, **_engine_kwargs(args))
+    sr = _load(load_sr, args.engine, _engine_kwargs(args))
     written = sr.upscale_dir(args.in_dir, args.out_dir)
     for path in written:
         print(path)
@@ -85,14 +93,14 @@ def _cmd_upscale_dir(args) -> int:
 
 
 def _cmd_denoise(args) -> int:
-    dn = load_denoise(args.engine, **_denoise_kwargs(args))
+    dn = _load(load_denoise, args.engine, _denoise_kwargs(args))
     out_path = dn.denoise_file(args.input, args.output)
     print(f"wrote {out_path} ({read_wav(out_path)[1]} Hz)")
     return 0
 
 
 def _cmd_denoise_dir(args) -> int:
-    dn = load_denoise(args.engine, **_denoise_kwargs(args))
+    dn = _load(load_denoise, args.engine, _denoise_kwargs(args))
     written = dn.denoise_dir(args.in_dir, args.out_dir)
     for path in written:
         print(path)
@@ -110,7 +118,7 @@ def _engine_kwargs(args) -> dict:
 
 
 def _denoise_kwargs(args) -> dict:
-    """Only forward ``--model``; engines that do not take one would reject it."""
+    """Only forward ``--model`` when given; not every engine takes one."""
     kw = {}
     if getattr(args, "model", None):
         kw["model"] = args.model

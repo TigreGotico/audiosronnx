@@ -125,10 +125,10 @@ def test_frcrn_all_zero_input_short_circuits():
     assert float(np.max(np.abs(out))) == 0.0
 
 
-def test_frcrn_non_finite_input_does_not_propagate():
+def test_frcrn_non_finite_input_raises():
     x = np.array([0.1, np.nan, np.inf, -np.inf] * 4000, dtype=np.float32)
-    out, _ = _denoiser().denoise(x, _SR)
-    assert np.isfinite(out).all()
+    with pytest.raises(ValueError, match="audio contains NaN/inf"):
+        _denoiser().denoise(x, _SR)
 
 
 def test_frcrn_extremely_loud_input():

@@ -83,6 +83,11 @@ def available_models() -> List[str]:
 # --------------------------------------------------------------------------- #
 # Adapter base class
 # --------------------------------------------------------------------------- #
+def _reject_unknown(kwargs: dict) -> None:
+    if kwargs:
+        raise TypeError(f"unexpected keyword argument {next(iter(kwargs))!r}")
+
+
 class SRModel(abc.ABC):
     """Abstract base for per-engine audio super-resolution adapters.
 
@@ -97,8 +102,9 @@ class SRModel(abc.ABC):
     #: (the adapter handles arbitrary input rates itself).
     input_sample_rate: int = 16000
 
-    def __init__(self, **cfg):
-        self._cfg = cfg
+    # load_*() always passes these three, so an engine with no __init__ takes them.
+    def __init__(self, *, providers=None, cache_dir=None, revision=None, **unknown):
+        _reject_unknown(unknown)
 
     # ------------------------------------------------------------------ #
     # backend hook
@@ -177,8 +183,9 @@ class Denoiser(abc.ABC):
     #: Native sample rate the model runs at (Hz); input is resampled to this.
     input_sample_rate: int = 48000
 
-    def __init__(self, **cfg):
-        self._cfg = cfg
+    # load_*() always passes these three, so an engine with no __init__ takes them.
+    def __init__(self, *, providers=None, cache_dir=None, revision=None, **unknown):
+        _reject_unknown(unknown)
 
     @abc.abstractmethod
     def _denoise_array(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:
@@ -241,8 +248,9 @@ class Separator(abc.ABC):
     #: Number of sources the model returns.
     num_sources: int = 2
 
-    def __init__(self, **cfg):
-        self._cfg = cfg
+    # load_*() always passes these three, so an engine with no __init__ takes them.
+    def __init__(self, *, providers=None, cache_dir=None, revision=None, **unknown):
+        _reject_unknown(unknown)
 
     @abc.abstractmethod
     def _separate_array(self, audio: np.ndarray, sample_rate: int) -> List[np.ndarray]:

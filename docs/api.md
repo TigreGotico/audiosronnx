@@ -24,6 +24,9 @@ load_sr(engine="lavasr", *, providers=None, cache_dir=None, revision=None, **eng
 | `revision` | pin a different HuggingFace revision |
 | `**engine_kwargs` | forwarded to the adapter, e.g. `denoise=True`, `precision="int8"` |
 
+A keyword that the engine does not take raises `TypeError`. A custom engine that takes its
+own keywords names them in `__init__` and passes no other keyword to the base class.
+
 ### `SRModel`
 
 | Method | Returns |
@@ -33,8 +36,8 @@ load_sr(engine="lavasr", *, providers=None, cache_dir=None, revision=None, **eng
 | `upscale_dir(in_dir, out_dir, *, pattern=None)` | list of written paths |
 | `sample_rate` | output rate (always 48000, the constant `OUTPUT_SAMPLE_RATE`) |
 
-`audio` is a path, raw `int16` PCM bytes, or a numpy array. `sample_rate` is required for
-arrays and bytes, and ignored for paths.
+`audio` is a path, WAV bytes, raw `int16` PCM bytes, or a numpy array. `sample_rate` is
+required for arrays and raw PCM bytes, and ignored for paths and WAV bytes.
 
 ## Denoising
 
@@ -96,8 +99,13 @@ ENGINE_REGISTRY         # dict of alias -> EngineEntry
 - **Output is always mono float32.** Stereo input is averaged down.
 - **Empty input returns empty output**, not an error.
 - **Length is preserved** by denoisers, and scaled by `48000/input_rate` by SR engines.
-- **Silent or non-finite input yields finite output.** Engines that normalise by RMS or
-  peak short-circuit rather than dividing by zero.
+- **Silent input yields finite output.** Engines that normalise by RMS or peak
+  short-circuit rather than dividing by zero.
+- **A NaN or infinite sample raises `ValueError`**, in an array or in a file. A file that
+  is absent or that cannot be decoded also raises `ValueError`.
+- **`audiosronnx.audio.write_wav` takes float audio.** It rounds to 16-bit PCM and clips
+  to [-1, 1]. An integer array raises `TypeError`, and a NaN or infinite sample raises
+  `ValueError`.
 - **Models download on first use** to `~/.local/share/audiosronnx` (or `$XDG_DATA_HOME`),
   pinned by revision.
 - **Sessions are created lazily**, on the first call rather than at construction.
