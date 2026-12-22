@@ -63,6 +63,9 @@ versioning driven by conventional commits.
   license as "other" with no license text. `model="large"` and `"large-agent"` run the
   555 M GPU release with its causal WavLM-Large branch, exported by
   `conversion/export_voiceisolator.py`. Graphs in `AudioSRonnx/voiceisolator`.
+- **inworld** engine — Inworld's Voice Isolator v1, 48 kHz: keeps the main speaker and
+  removes noise, music and background voices, in 8 s windows with 2 s crossfades. A
+  different model from `voiceisolator`. Graph in `Younicorn/voice-isolator-ONNX`.
 - **flowhigh** engine — FLowHigh conditional flow-matching bandwidth extension to 48 kHz
   in 4 Euler steps, with a BigVGAN vocoder; `steps`, `seed` and `merge` controls.
 - `_stft.hamming_window` — periodic Hamming, distinct from the symmetric window Kaldi
