@@ -92,6 +92,7 @@ ENGINE_REGISTRY         # dict of alias -> EngineEntry
 
 `EngineEntry` carries `alias`, `adapter_class`, `description`, `input_sample_rate`,
 `output_sample_rate`, `license`, `extras`, and `kind` (`"sr"`, `"denoise"`, `"enhance"` or `"separate"`).
+`rate_note` is optional: `audiosronnx list` prints it in place of the two rates.
 `kind` is what `load_sr`, `load_denoise` and `load_separate` filter on.
 
 ## Behaviour worth knowing

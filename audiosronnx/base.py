@@ -48,7 +48,7 @@ class EngineEntry:
     #: pip extras key (empty when the base install already covers the engine).
     extras: str = ""
     #: task family — ``"sr"`` (bandwidth-extension/super-resolution → 48 kHz),
-    #: ``"denoise"`` (noise removal, sample-rate preserving), ``"enhance"``
+    #: ``"denoise"`` (noise removal, no bandwidth extension), ``"enhance"``
     #: (holistic restoration) or ``"separate"`` (one signal per speaker).
     #: ``load_sr`` / ``load_denoise`` / ``load_separate`` filter on this.
     kind: str = "sr"
