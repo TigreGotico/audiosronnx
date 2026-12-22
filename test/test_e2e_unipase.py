@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from huggingface_hub.errors import LocalEntryNotFoundError
 
 from audiosronnx.engines.unipase import (
     _HOP,
@@ -102,7 +103,7 @@ def _engine(**kw):
         eng = load_denoise("unipase", **kw)
         eng._ensure_models()
         return eng
-    except Exception as exc:
+    except LocalEntryNotFoundError as exc:
         pytest.skip(f"unipase weights unavailable: {exc}")
 
 

@@ -1,14 +1,11 @@
 """End-to-end CallEnhancer restoration + adversarial inputs.
 
-The inference tests are skipped when the ONNX weights are unavailable (no network /
-pre-publish). CallEnhancer shares Sidon's numpy SeamlessM4T front-end, which is covered
-in ``test_e2e_sidon.py``; here the weight-free tests exercise the adapter's own segment
+CallEnhancer shares Sidon's numpy SeamlessM4T front-end, which is covered in
+``test_e2e_sidon.py``; here the weight-free tests exercise the adapter's own segment
 bounds / chunking logic without any ONNX session.
 
-CallEnhancer's default fp32 feature extractor is ~2.3 GB and runs at well under realtime
-on CPU, so the weight-backed tests are skipped under CI — downloading and running them on
-four Python versions times the job out. They run locally, where the weights cache. The
-weight-free tests below still run everywhere.
+The weight-backed tests share one loaded model. Under CI it has the int8 feature extractor (~580 MB).
+Elsewhere it has the default fp32 one (~2.3 GB).
 """
 from __future__ import annotations
 
@@ -16,16 +13,10 @@ import os
 
 import numpy as np
 import pytest
+import soundfile as sf
 
 from audiosronnx.engines.callenhancer import CallEnhancerAdapter
-
-
-@pytest.fixture
-def load_engine(load_engine):
-    """Shadow the shared fixture to skip the heavy weight-backed tests under CI."""
-    if os.environ.get("CI"):
-        pytest.skip("callenhancer weights (~3 GB fp32) are too heavy to run in CI")
-    return load_engine
+from test.conftest import SPEECH_16K, load_engine_or_skip
 
 
 # --------------------------------------------------------------------------- #
@@ -54,6 +45,17 @@ def test_short_clip_is_single_pass_even_when_chunking():
     assert model._bounds(16000) == [(0, 16000)]
 
 
+@pytest.mark.parametrize("seconds", [1.0, 2.0, 2.01, 3.99])
+def test_window_under_four_seconds_is_rejected(seconds):
+    with pytest.raises(ValueError, match="chunk_seconds must be 0 or at least 4"):
+        CallEnhancerAdapter(chunk_seconds=seconds)
+
+
+def test_shortest_window_hops_by_half_its_length():
+    model = CallEnhancerAdapter(chunk_seconds=4.0)
+    assert [s for s, _ in model._bounds(16000 * 60)] == list(range(0, 16000 * 60, 16000 * 2))
+
+
 def test_precision_defaults_to_fp32():
     assert CallEnhancerAdapter()._precision == "fp32"
 
@@ -70,82 +72,94 @@ def test_invalid_precision_rejected():
 
 
 # --------------------------------------------------------------------------- #
-# Inference (weights) — skipped if unavailable.
+# Inference (weights) — skipped when the Hub cannot be reached.
 # --------------------------------------------------------------------------- #
-def test_callenhancer_restores_to_48k(load_engine, speech16k_path):
-    model = load_engine("callenhancer")
-    out, sr = model.upscale(speech16k_path)
+@pytest.fixture(scope="module")
+def engine():
+    """One loaded model for the file: int8 feature extractor under CI, fp32 elsewhere."""
+    precision = {"precision": "int8"} if os.environ.get("CI") else {}
+    return load_engine_or_skip("callenhancer", **precision)
+
+
+@pytest.fixture(scope="module")
+def clip_path(tmp_path_factory):
+    """The first second of the 16 kHz speech clip."""
+    audio, sr = sf.read(SPEECH_16K, dtype="float32")
+    path = tmp_path_factory.mktemp("callenhancer") / "speech1s.wav"
+    sf.write(path, audio[:sr], sr)
+    return str(path)
+
+
+@pytest.fixture(scope="module")
+def restored(engine, clip_path):
+    return engine.upscale(clip_path)
+
+
+def test_callenhancer_restores_to_48k(restored):
+    out, sr = restored
     assert sr == 48000
     assert out.dtype == np.float32
     assert out.size > 0
     assert float(np.max(np.abs(out))) > 1e-3
 
 
-def test_callenhancer_output_length_tracks_input(load_engine, speech16k_path):
-    import soundfile as sf
+def test_callenhancer_output_length_tracks_input(restored):
+    out, sr = restored
+    assert abs(out.size - 48000) <= 960
 
-    model = load_engine("callenhancer")
-    audio, in_sr = sf.read(speech16k_path)
-    out, sr = model.upscale(speech16k_path)
-    expected = int(round(48000 / in_sr * len(audio)))
-    assert abs(out.size - expected) <= 960
 
-def test_callenhancer_output_is_peak_normalised(load_engine, speech16k_path):
-    model = load_engine("callenhancer")
-    out, sr = model.upscale(speech16k_path)
+def test_callenhancer_output_is_peak_normalised(restored):
+    out, sr = restored
     # upstream normalises the restored channel to a 0.97 peak
     assert float(np.max(np.abs(out))) <= 0.9701
 
 
-def test_callenhancer_resamples_8k_input(load_engine, speech8k_path):
-    model = load_engine("callenhancer")
-    out, sr = model.upscale(speech8k_path)
+def test_callenhancer_resamples_8k_input(engine, speech8k_path):
+    audio, in_sr = sf.read(speech8k_path, dtype="float32")
+    out, sr = engine.upscale(audio[:in_sr], in_sr)
     assert sr == 48000
     assert np.isfinite(out).all()
 
 
 # --- adversarial: must not crash, must stay finite, must keep the length contract --- #
-def test_callenhancer_silence_returns_finite_zeros(load_engine):
-    model = load_engine("callenhancer")
-    out, sr = model.upscale(np.zeros(16000, dtype=np.float32), 16000)
+def test_callenhancer_silence_returns_finite_zeros(engine):
+    out, sr = engine.upscale(np.zeros(16000, dtype=np.float32), 16000)
     assert sr == 48000
     assert out.size == 48000
     assert np.isfinite(out).all()
     assert float(np.max(np.abs(out))) == 0.0
 
 
-def test_callenhancer_empty_input(load_engine):
-    model = load_engine("callenhancer")
-    out, sr = model.upscale(np.zeros(0, dtype=np.float32), 16000)
+def test_callenhancer_empty_input(engine):
+    out, sr = engine.upscale(np.zeros(0, dtype=np.float32), 16000)
     assert out.size == 0
 
 
-def test_callenhancer_single_sample(load_engine):
-    model = load_engine("callenhancer")
-    out, sr = model.upscale(np.array([0.5], dtype=np.float32), 16000)
+def test_callenhancer_single_sample(engine):
+    out, sr = engine.upscale(np.array([0.5], dtype=np.float32), 16000)
     assert np.isfinite(out).all()
 
 
-def test_callenhancer_non_finite_input_raises(load_engine):
-    model = load_engine("callenhancer")
+def test_callenhancer_non_finite_input_raises(engine):
     x = np.array([0.1, np.nan, np.inf, -np.inf] * 4000, dtype=np.float32)
     with pytest.raises(ValueError, match="audio contains NaN/inf"):
-        model.upscale(x, 16000)
+        engine.upscale(x, 16000)
 
 
-def test_callenhancer_extremely_loud_input(load_engine):
-    model = load_engine("callenhancer")
-    x = (np.random.RandomState(1).randn(16000) * 1e4).astype(np.float32)
-    out, sr = model.upscale(x, 16000)
+def test_callenhancer_extremely_loud_input(engine):
+    x = (np.random.RandomState(1).randn(1600) * 1e4).astype(np.float32)
+    out, sr = engine.upscale(x, 16000)
     assert np.isfinite(out).all()
 
 
-def test_callenhancer_multi_window_crossfade(load_engine):
-    """Input spanning several windows exercises the crossfade seam."""
-    model = load_engine("callenhancer", chunk_seconds=1.0)  # 1 s windows
-    t = np.arange(16000 * 4, dtype=np.float32) / 16000.0  # 4 s -> multiple windows
+def test_callenhancer_multi_window_crossfade(engine):
+    """Input longer than one window exercises the crossfade seam."""
+    model = CallEnhancerAdapter(chunk_seconds=4.0)  # the shortest window, 2 s hop
+    model._fe, model._dec = engine._fe, engine._dec  # the sessions of the loaded model
+    n = 16000 * 9 // 2  # 4.5 s
+    t = np.arange(n, dtype=np.float32) / 16000.0
     x = (0.2 * np.sin(2 * np.pi * 180.0 * t)).astype(np.float32)
     out, sr = model.upscale(x, 16000)
     assert sr == 48000
     assert np.isfinite(out).all()
-    assert abs(out.size - 48000 * 4) <= 960
+    assert abs(out.size - 3 * n) <= 960

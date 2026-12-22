@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from huggingface_hub.errors import LocalEntryNotFoundError
 
 from audiosronnx._kaldi_fbank import deltas, fbank, hamming, mel_banks
 
@@ -102,7 +103,7 @@ def _denoiser(**kw):
         eng = load_denoise("mossformer2", **kw)
         eng._ensure_models()
         return eng
-    except Exception as exc:
+    except LocalEntryNotFoundError as exc:
         pytest.skip(f"mossformer2 weights unavailable: {exc}")
 
 

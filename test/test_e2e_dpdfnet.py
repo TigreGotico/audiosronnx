@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from huggingface_hub.errors import LocalEntryNotFoundError
 
 from audiosronnx.engines.dpdfnet import (
     _MODELS,
@@ -80,7 +81,7 @@ def _denoiser(load_engine, **kw):
         eng = load_denoise("dpdfnet", **kw)
         eng._ensure_models()
         return eng
-    except Exception as exc:
+    except LocalEntryNotFoundError as exc:
         pytest.skip(f"dpdfnet weights unavailable: {exc}")
 
 

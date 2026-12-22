@@ -12,7 +12,7 @@ Quick start::
     sr.upscale_file("in.wav", "out_48k.wav")
 
 Engines are downloaded on first use from Hugging Face Hub and cached under an XDG
-data directory. ``load_sr("novasr")`` selects the tiny fast engine instead.
+data directory. ``load_sr("novasr")`` selects the tiny engine instead.
 """
 from .api import (
     available_denoisers,
