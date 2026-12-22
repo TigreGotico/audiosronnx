@@ -83,8 +83,9 @@ These are what the shipped engines do, and what makes them predictable:
   stays cheap.
 - **Resolve weights through `audiosronnx.resolver.resolve`**, pinned by revision, so
   downloads are cached and reproducible.
-- **Survive degenerate input.** Empty, single-sample, silent, and non-finite input must
-  return finite output of the contracted length rather than raising.
+- **Survive degenerate input.** Empty, single-sample and silent input must
+  return finite output of the contracted length rather than raising. The base class
+  refuses NaN and infinite samples before the engine gets them.
 
 ---
 
