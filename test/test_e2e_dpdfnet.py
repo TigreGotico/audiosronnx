@@ -128,6 +128,25 @@ def test_dpdfnet_16k_variant(load_engine):
     assert out.size == 16000
 
 
+@pytest.mark.xfail(strict=True, reason="dpdfnet defect")
+def test_default_denoiser_keeps_8k_speech(load_engine, speech8k_path):
+    """A bare load_denoise() keeps the level and the waveform of clean 8 kHz speech."""
+    import soundfile as sf
+
+    from audiosronnx._kaiser import kaiser_resample
+
+    x, sr = sf.read(speech8k_path, dtype="float32")
+    out, rate = _denoiser(load_engine).denoise(x, sr)
+    ref = np.asarray(kaiser_resample(x, sr, rate), dtype=np.float32) if rate != sr else x
+    n = min(ref.size, out.size)
+
+    def rms(a):
+        return np.sqrt(np.mean(a[:n] ** 2))
+
+    assert abs(20 * np.log10(rms(out) / rms(ref))) <= 3.0
+    assert np.corrcoef(ref[:n], out[:n])[0, 1] >= 0.95
+
+
 # --- adversarial: must not crash, must stay finite, must keep the length contract --- #
 def test_dpdfnet_empty_input(load_engine):
     out, _ = _denoiser(load_engine).denoise(np.zeros(0, dtype=np.float32), 48000)
