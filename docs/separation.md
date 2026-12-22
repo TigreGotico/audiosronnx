@@ -1,9 +1,9 @@
 # Speech separation
 <!-- agent-hint
-covers: the separation engine, the Separator contract, the main-voice pick
-source: audiosronnx/engines/mossformer2ss.py, audiosronnx/separation.py, audiosronnx/base.py
+covers: the separation engine, the Separator contract, the main-voice pick, muting the other voices
+source: audiosronnx/engines/mossformer2ss.py, audiosronnx/separation.py, audiosronnx/mute.py, audiosronnx/base.py
 generated: no
-verify: test -f audiosronnx/separation.py && grep -q "def main_voice" audiosronnx/separation.py
+verify: test -f audiosronnx/separation.py && grep -q "def main_voice" audiosronnx/separation.py && grep -q "def mute_other_voices" audiosronnx/mute.py
 see: docs/index.md
 -->
 
@@ -61,6 +61,41 @@ The engine has the same option. With `main_voice=True`, `separate` returns one a
 sep = load_separate("mossformer2ss", main_voice=True, enrollment="me.wav")
 voice, rate = sep.separate("two_talkers.wav")
 ```
+
+## Mute the other voices
+
+`mute_other_voices` sets the audio to silence where only another voice talks. It does not split voices that talk at the same time, and it changes no other sample. A speaker diarizer finds who talks when.
+
+```python
+from audiosronnx import mute_other_voices
+from audiosronnx.audio import read_wav
+
+audio, rate = read_wav("dictation.wav")
+muted, intervals = mute_other_voices(audio, rate)
+print(intervals)                       # [(start, end), ...] in seconds
+```
+
+The function returns a copy of the audio and the muted intervals. The copy has the rate, the dtype and the shape of the input. The input is an array `[samples]` or `[samples, channels]`.
+
+The rules apply in this order:
+
+| Step | Rule | Argument | Default |
+| :--- | :--- | :--- | ---: |
+| 1 | The main speaker is the voice with the most frames at this activity or more | `main_threshold` | 0.5 |
+| 2 | A frame is a candidate when the main speaker is under `main_threshold` and another voice is at this activity or more | `other_threshold` | 0.3 |
+| 3 | Pieces with a gap under this length are joined | `join_gap` | 0.3 s |
+| 4 | Pieces under this length are dropped | `min_piece` | 0.5 s |
+| 5 | Each piece loses this length at each end | `trim` | 0.1 s |
+
+When no voice reaches `main_threshold`, there is no main speaker, and nothing is muted.
+
+The defaults are the parameters of arm B of an internal study of dictation audio (S107). That arm ran Sortformer v2.1 in NeMo. The ONNX export here is Sortformer v2, so results of the study do not apply to this function.
+
+The diarizer can give speech of the main speaker to another voice. The function then mutes speech that you want to keep. Compare the intervals with the recording before you use the output, and keep the original audio.
+
+The default diarizer is `speakeronnx.load_diarizer()`: NVIDIA `diar_streaming_sortformer_4spk-v2`, at most 4 voices, licence CC-BY-4.0. It needs the `speaker` extra, and it downloads an ONNX file of 492 MB at a pinned revision. The extra needs Python 3.11 or later. To use another diarizer, pass an object with `activity(array, sample_rate=...)` that returns the probabilities `[frames, voices]` and the length of a frame in seconds.
+
+The test clip `test/resources/two_voices.flac` joins three LibriSpeech utterances (CC-BY-4.0, [openslr.org/12](https://www.openslr.org/12)): 1272-128104-0000, 2277-149896-0002 and 1272-128104-0001. The second speaker talks from 5.86 s to 10.69 s.
 
 ## Export
 

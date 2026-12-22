@@ -21,6 +21,7 @@ from .api import (
     load_separate,
     load_sr,
 )
+from .mute import mute_other_voices
 from .separation import main_voice
 from .base import (
     ENGINE_REGISTRY,
@@ -40,6 +41,7 @@ __all__ = [
     "load_denoise",
     "load_separate",
     "main_voice",
+    "mute_other_voices",
     "available_models",
     "available_denoisers",
     "available_separators",
