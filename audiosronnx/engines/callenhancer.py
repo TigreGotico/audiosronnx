@@ -64,6 +64,9 @@ _MIN_SEG = 1200
 _IN_PEAK = 0.95              # input peak-normalisation target (upstream)
 _OUT_PEAK = 0.97            # output peak-normalisation target (upstream)
 _OVERLAP = 2 * _IN_SR        # 2 s window overlap when chunking
+#: shortest window: at least half of each one is new audio, so chunking costs at most
+#: about twice the compute of a single pass
+_MIN_CHUNK_SECONDS = 4
 
 
 class CallEnhancerAdapter(SRModel):
@@ -80,6 +83,7 @@ class CallEnhancerAdapter(SRModel):
         length-invariant. A positive value windows the audio into ``chunk_seconds``-long
         segments with a 2 s crossfaded overlap, trading a little seam overhead for a much
         lower peak memory footprint on very long calls (w2v-BERT attention is O(T^2)).
+        A positive value must be at least 4.
     precision:
         Feature-extractor weight precision: ``"fp32"`` (default, full fidelity, ~2.3 GB)
         or ``"int8"`` (~580 MB, ~4x smaller but audibly lossy on this model).
@@ -105,6 +109,9 @@ class CallEnhancerAdapter(SRModel):
         if precision not in _FE_FILES:
             raise ValueError(
                 f"precision must be one of {sorted(_FE_FILES)}, got {precision!r}")
+        if 0 < chunk_seconds < _MIN_CHUNK_SECONDS:
+            raise ValueError(
+                f"chunk_seconds must be 0 or at least {_MIN_CHUNK_SECONDS}, got {chunk_seconds!r}")
         self._providers = providers
         self._cache_dir = cache_dir
         self._revision = revision if revision is not None else _HF_REVISION
@@ -157,7 +164,7 @@ class CallEnhancerAdapter(SRModel):
         """Segment boundaries over ``n`` input samples (single pass unless chunking)."""
         if self._chunk <= 0 or n <= self._chunk:
             return [(0, n)]
-        hop = max(1, self._chunk - _OVERLAP)
+        hop = self._chunk - _OVERLAP
         bounds = [(s, min(s + self._chunk, n)) for s in range(0, n, hop)]
         return [b for b in bounds if b[1] > b[0]]
 
