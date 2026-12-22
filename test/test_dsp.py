@@ -140,3 +140,32 @@ def test_lavasr_measured_cutoff_follows_short_speech_over_hum(seconds, speech_se
     speech = _band_limited_noise(16000, speech_seconds, 4000)
     x[16000:16000 + len(speech)] += speech
     assert 3900 <= _measured_cutoff(x.astype(np.float32), 16000) <= 4300
+
+
+@pytest.mark.xfail(strict=True, reason="the enhancer is fed 44.1 kHz audio")
+def test_lavasr_enhancer_is_fed_48khz_audio():
+    # Upstream resamples to 48 kHz and keeps the 44.1 kHz mel filterbank of the
+    # checkpoint config. A 4 kHz tone is then at 4000 * 44100 / 48000 = 3675 Hz on
+    # that filterbank: band 60 of 80 (Slaney mel, 0-8 kHz). At 44.1 kHz it is 62.
+    from types import SimpleNamespace
+
+    from audiosronnx.engines.lavasr import LavaSRAdapter
+
+    mels = []
+
+    def backbone(_, feeds):
+        mels.append(feeds["mel"])
+        return [feeds["mel"]]
+
+    def head(_, feeds):
+        silent = np.zeros((1, 1025, feeds["hidden"].shape[2]), np.float32)
+        return [silent, silent]
+
+    model = LavaSRAdapter()
+    model._backbone = SimpleNamespace(run=backbone, get_inputs=lambda: [SimpleNamespace(name="mel")])
+    model._head = SimpleNamespace(run=head, get_inputs=lambda: [SimpleNamespace(name="hidden")])
+    model.upscale((0.5 * np.sin(2 * np.pi * 4000 * np.arange(16000) / 16000)).astype(np.float32), 16000)
+
+    mel = mels[0][0]
+    assert 93 <= mel.shape[1] <= 95  # one second at 48 kHz, hop 512
+    assert int(np.argmax(mel[:, mel.shape[1] // 2])) == 60
