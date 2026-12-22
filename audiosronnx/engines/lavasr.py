@@ -256,9 +256,10 @@ def _build_mel_filterbank(sr, n_fft, n_mels, fmin, fmax):
 def _measured_cutoff(audio: np.ndarray, sample_rate: int) -> float:
     """Highest frequency within 60 dB of the spectral peak, in Hz.
 
-    The level of a bin is its 95th percentile over 32 ms Hann frames, so a click
-    in a few frames or the leakage of a short clip does not set the band edge.
-    Silence gives the Nyquist frequency.
+    The level of a bin is its k-th largest value over 32 ms Hann frames, with k
+    5 % of the frames, from 1 to 8. A few click frames do not set the band edge,
+    and brief speech in a long quiet clip still does. Silence gives the Nyquist
+    frequency.
     """
     from scipy import signal
 
@@ -266,7 +267,8 @@ def _measured_cutoff(audio: np.ndarray, sample_rate: int) -> float:
     freqs, _, power = signal.spectrogram(
         audio, sample_rate, window="hann", nperseg=frame, noverlap=frame // 2
     )
-    level = np.percentile(power, 95, axis=1)
+    k = min(8, max(1, power.shape[1] // 20))
+    level = np.sort(power, axis=1)[:, -k]
     if level.max() <= 0:
         return sample_rate / 2.0
     return float(freqs[level > level.max() * 1e-6][-1])

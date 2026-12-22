@@ -132,7 +132,6 @@ def test_lavasr_measured_cutoff_of_full_band_or_silence_is_nyquist(x):
     assert _measured_cutoff(x, 16000) == 8000
 
 
-@pytest.mark.xfail(strict=True, reason="4a.02")
 @pytest.mark.parametrize("seconds,speech_seconds", [(40, 1.6), (120, 1.8)])
 def test_lavasr_measured_cutoff_follows_short_speech_over_hum(seconds, speech_seconds):
     from audiosronnx.engines.lavasr import _measured_cutoff

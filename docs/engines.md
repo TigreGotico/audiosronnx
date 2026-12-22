@@ -69,7 +69,7 @@ Higher is better except columns marked ↓. Non-reference MOS (DNSMOS, SIGMOS) s
 
 Vocos-based bandwidth extension with a Linkwitz-Riley spectral merge that keeps the
 original low band intact, plus an optional UL-UNAS denoiser stage. Accepts any input rate
-from 8 to 48 kHz. All spectral DSP — STFT, ISTFT, mel filterbank, resampling, merge —
+from 8 to 48 kHz. All spectral DSP (STFT, ISTFT, mel filterbank, resampling, merge)
 runs in numpy/scipy.
 
 ```python
@@ -96,12 +96,16 @@ The two engines resample the input to 16 kHz. They drop all content above 8 kHz,
 `lavasr` keeps the 16 kHz signal below the cutoff and takes the enhancer output above it.
 The cutoff is the highest frequency within 60 dB of the spectral peak of the clip. It is
 never more than 8 kHz or half of the input rate. A 48 kHz file whose speech stops at
-7.5 kHz gets a cutoff near 7.5 kHz. The level of each frequency is its 95th percentile over
-32 ms frames.
+7.5 kHz gets a cutoff near 7.5 kHz. The level of a frequency is that of its k-th loudest
+32 ms frame. k is 5 % of the frame count, from 1 to 8.
+
+Synthesis replaces real content that is above the measured edge and more than 60 dB below
+the peak.
 
 - Noise within 60 dB of the peak counts as signal, so a noisy clip can get the maximum
   cutoff. `denoise=True` measures the cutoff after the denoiser.
-- A click in a clip shorter than about 1 s can also give the maximum cutoff.
+- A click in a clip shorter than about 1.5 s can raise the cutoff, up to the maximum.
+- Sound shorter than 8 frames (about 0.15 s) does not set the edge of a long clip.
 - A gap stays empty if the cutoff is above the true band edge of the input.
 - If you know the band edge, set `cutoff_hz`.
 
@@ -116,25 +120,15 @@ add only the high band to your signal.
 ### Output level and peaks
 
 Neither engine normalises loudness or sets a ceiling. `lavasr` clips its output to [-1, 1].
-The output peak can be higher than the input peak. These are measured output peaks for
-speech clips of 3 s to 5 s:
-
-| Input peak | lavasr | novasr |
-|------------|--------|--------|
-| 1.0 | 1.0 (up to 1.11 before the clip, 2 samples clipped) | 0.83 to 0.94 |
-| 0.5 | 0.50 to 0.55 | 0.50 to 0.80 |
-| 0.1 | 0.10 to 0.11 | 0.10 to 0.12 |
-
-If clipping matters, decrease the input level before `lavasr`. Releases older than 0.9.1a1,
-0.0.1 included, give `lavasr` graphs an STFT at the wrong scale. Their output has loud
-synthetic noise above 8 kHz and clips. Use 0.9.1a1 or newer.
+The output peak can be higher than the input peak. If clipping matters, decrease the input
+level.
 
 ### Intelligibility and speaker identity
 
 The published results (`benchmarks/results/published/sr.summary.json`) have no
 intelligibility measurement and no speaker-similarity measurement for `lavasr` or `novasr`.
-They score 4 VCTK files at 8 kHz input with SIGMOS, LSD and mel-L1. The `lavasr` row is
-from an engine with the STFT scale defect, so it does not describe the current engine.
+They score 4 VCTK files at 8 kHz input with SIGMOS, LSD and mel-L1. The `lavasr` row does
+not describe the current engine.
 
 ## hifiganbwe
 
