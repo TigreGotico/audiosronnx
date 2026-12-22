@@ -31,7 +31,8 @@ def _describe(name: str) -> None:
     in_sr = "flexible" if entry.input_sample_rate == 0 else f"{entry.input_sample_rate} Hz"
     lic = f" [{entry.license}]" if entry.license else ""
     extra = f" (needs the '{entry.extras}' extra)" if entry.extras else ""
-    print(f"{name}{lic}  ({in_sr} -> {entry.output_sample_rate} Hz){extra}")
+    rates = entry.rate_note or f"{in_sr} -> {entry.output_sample_rate} Hz"
+    print(f"{name}{lic}  ({rates}){extra}")
     if entry.description:
         print(f"    {entry.description}")
 
@@ -94,7 +95,7 @@ def _cmd_upscale_dir(args) -> int:
 def _cmd_denoise(args) -> int:
     dn = _load(load_denoise, args.engine, _denoise_kwargs(args))
     out_path = dn.denoise_file(args.input, args.output)
-    print(f"wrote {out_path} ({dn.sample_rate} Hz)")
+    print(f"wrote {out_path} ({read_wav(out_path)[1]} Hz)")
     return 0
 
 

@@ -19,7 +19,7 @@ from audiosronnx.engines.dpdfnet import (
 # --------------------------------------------------------------------------- #
 # Configuration (no weights) — always runs.
 # --------------------------------------------------------------------------- #
-def test_default_model_is_fullband_48k():
+def test_default_engine_reports_48k_before_a_call():
     assert DPDFNetAdapter().input_sample_rate == 48000
 
 
@@ -114,7 +114,7 @@ def test_dpdfnet_preserves_length_and_rate(load_engine):
 
 def test_dpdfnet_resamples_foreign_rate(load_engine):
     """A 16 kHz input to the 48 kHz model is resampled, and output lands at 48 kHz."""
-    eng = _denoiser(load_engine)
+    eng = _denoiser(load_engine, model="dpdfnet2_48khz")
     t = np.arange(16000, dtype=np.float32) / 16000.0
     out, rate = eng.denoise((0.2 * np.sin(2 * np.pi * 220 * t)).astype(np.float32), 16000)
     assert rate == 48000
@@ -126,6 +126,24 @@ def test_dpdfnet_16k_variant(load_engine):
     out, rate = eng.denoise(np.zeros(16000, dtype=np.float32), 16000)
     assert rate == 16000
     assert out.size == 16000
+
+
+def test_default_denoiser_keeps_8k_speech(load_engine, speech8k_path):
+    """A bare load_denoise() keeps the level and the waveform of clean 8 kHz speech."""
+    import soundfile as sf
+
+    from audiosronnx._kaiser import kaiser_resample
+
+    x, sr = sf.read(speech8k_path, dtype="float32")
+    out, rate = _denoiser(load_engine).denoise(x, sr)
+    ref = np.asarray(kaiser_resample(x, sr, rate), dtype=np.float32) if rate != sr else x
+    n = min(ref.size, out.size)
+
+    def rms(a):
+        return np.sqrt(np.mean(a[:n] ** 2))
+
+    assert abs(20 * np.log10(rms(out) / rms(ref))) <= 3.0
+    assert np.corrcoef(ref[:n], out[:n])[0, 1] >= 0.95
 
 
 # --- adversarial: must not crash, must stay finite, must keep the length contract --- #

@@ -69,7 +69,7 @@ Higher is better except columns marked ↓. Non-reference MOS (DNSMOS, SIGMOS) s
 
 Vocos-based bandwidth extension with a Linkwitz-Riley spectral merge that keeps the
 original low band intact, plus an optional UL-UNAS denoiser stage. Accepts any input rate
-from 8 to 48 kHz. All spectral DSP — STFT, ISTFT, mel filterbank, resampling, merge —
+from 8 to 48 kHz. All spectral DSP (STFT, ISTFT, mel filterbank, resampling, merge)
 runs in numpy/scipy.
 
 ```python
@@ -77,12 +77,58 @@ sr = load_sr("lavasr", denoise=True, cutoff_hz=6000)
 ```
 
 - `denoise` (bool): run the UL-UNAS denoiser before extension.
-- `cutoff_hz` (int): crossover for the spectral merge.
+- `cutoff_hz` (int): crossover for the spectral merge. By default the engine measures it on
+  each clip. See [Operating envelope](#operating-envelope-of-lavasr-and-novasr).
 
 ## novasr
 
 A small conv1d / BigVGAN-snake generator that upsamples 16 kHz to 48 kHz in one
 time-domain pass. It is light on memory, and suits on-device use and quick dataset passes.
+
+## Operating envelope of lavasr and novasr
+
+### Input rate and bandwidth
+
+The two engines resample the input to 16 kHz. They drop all content above 8 kHz, also for a
+48 kHz file, and give 48 kHz output. Do not use them on audio that has a real band above
+8 kHz. Neither engine detects or rejects an input.
+
+`lavasr` keeps the 16 kHz signal below the cutoff and takes the enhancer output above it.
+The cutoff is the highest frequency within 60 dB of the spectral peak of the clip. It is
+never more than 8 kHz or half of the input rate. A 48 kHz file whose speech stops at
+7.5 kHz gets a cutoff near 7.5 kHz. The level of a frequency is that of its k-th loudest
+32 ms frame. k is 5 % of the frame count, from 1 to 8.
+
+Synthesis replaces real content that is above the measured edge and more than 60 dB below
+the peak.
+
+- Noise within 60 dB of the peak counts as signal, so a noisy clip can get the maximum
+  cutoff. `denoise=True` measures the cutoff after the denoiser.
+- A click in a clip shorter than about 1.5 s can raise the cutoff, up to the maximum.
+- Sound shorter than 8 frames (about 0.15 s) does not set the edge of a long clip.
+- A gap stays empty if the cutoff is above the true band edge of the input.
+- If you know the band edge, set `cutoff_hz`.
+
+The crossfade at the cutoff is 1024 FFT bins of the whole clip. That is about 340 Hz for a
+3 s clip, and it is wider for a shorter clip.
+
+`novasr` is a 16 kHz to 48 kHz upsampler, as its
+[model card](https://huggingface.co/YatharthS/NovaSR) states. The model makes the whole
+output waveform. The adapter does not merge the input band back, and it has no option to
+add only the high band to your signal.
+
+### Output level and peaks
+
+Neither engine normalises loudness or sets a ceiling. `lavasr` clips its output to [-1, 1].
+The output peak can be higher than the input peak. If clipping matters, decrease the input
+level.
+
+### Intelligibility and speaker identity
+
+The published results (`benchmarks/results/published/sr.summary.json`) have no
+intelligibility measurement and no speaker-similarity measurement for `lavasr` or `novasr`.
+They score 4 VCTK files at 8 kHz input with SIGMOS, LSD and mel-L1. The `lavasr` row does
+not describe the current engine.
 
 ## hifiganbwe
 
