@@ -48,10 +48,12 @@ class EngineEntry:
     #: pip extras key (empty when the base install already covers the engine).
     extras: str = ""
     #: task family — ``"sr"`` (bandwidth-extension/super-resolution → 48 kHz),
-    #: ``"denoise"`` (noise removal, sample-rate preserving), ``"enhance"``
+    #: ``"denoise"`` (noise removal, no bandwidth extension), ``"enhance"``
     #: (holistic restoration) or ``"separate"`` (one signal per speaker).
     #: ``load_sr`` / ``load_denoise`` / ``load_separate`` filter on this.
     kind: str = "sr"
+    #: replaces the two rates in ``audiosronnx list`` when they depend on the input
+    rate_note: str = ""
 
 
 ENGINE_REGISTRY: Dict[str, EngineEntry] = {}
@@ -169,12 +171,13 @@ class SRModel(abc.ABC):
 class Denoiser(abc.ABC):
     """Abstract base for per-engine denoise / enhance adapters.
 
-    Unlike :class:`SRModel`, a denoiser preserves the sample rate: it cleans the
-    signal rather than extending its band. Subclasses implement
+    Unlike :class:`SRModel`, a denoiser does not extend the band: it cleans the
+    signal. Subclasses implement
     :meth:`_denoise_array` — the pure numeric core that maps a mono float32 array
     (already resampled to the model's native rate) to a cleaned array at that same
     rate. The public :meth:`denoise` returns ``(out, rate)`` where ``rate`` is the
-    model's native rate; callers resample back to their target if they need to.
+    model's native rate; callers resample back to their target if they need to. An
+    adapter whose model depends on the input rate overrides :meth:`_output_rate`.
     """
 
     #: Native sample rate the model runs at (Hz); input is resampled to this.
@@ -188,15 +191,19 @@ class Denoiser(abc.ABC):
     def _denoise_array(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:
         """Denoise mono float32 ``audio`` at ``sample_rate`` -> array at the model rate."""
 
+    def _output_rate(self, sample_rate: int) -> int:
+        """Rate of the array that :meth:`_denoise_array` returns for this input rate."""
+        return self.input_sample_rate
+
     def denoise(
         self, audio: AudioLike, sample_rate: Optional[int] = None
     ) -> Tuple[np.ndarray, int]:
         """Denoise audio. Returns ``(out, rate)`` at the model's native rate."""
         x, sr = load_audio(audio, sample_rate)
         if x.size == 0:
-            return np.zeros(0, dtype=np.float32), self.input_sample_rate
+            return np.zeros(0, dtype=np.float32), self._output_rate(sr)
         out = self._denoise_array(np.ascontiguousarray(x, dtype=np.float32), sr)
-        return np.ascontiguousarray(out, dtype=np.float32), self.input_sample_rate
+        return np.ascontiguousarray(out, dtype=np.float32), self._output_rate(sr)
 
     def denoise_file(self, in_path: str, out_path: str) -> str:
         """Denoise one audio file and write a 16-bit WAV. Returns ``out_path``."""

@@ -54,7 +54,7 @@ Same arguments. Passing a bandwidth-extension alias raises `ValueError`.
 | `denoise(audio, sample_rate=None)` | `(np.ndarray float32 mono, rate)` |
 | `denoise_file(in_path, out_path)` | `out_path` |
 | `denoise_dir(in_dir, out_dir, *, pattern=None)` | list of written paths |
-| `sample_rate` | the engine's native rate |
+| `sample_rate` | the engine's native rate. For `dpdfnet` without `model=`, the rate of the last call |
 
 A denoiser returns audio at **its own native rate**, not the input rate. Input at another
 rate is resampled in. Check the returned rate rather than assuming it round-trips:
@@ -92,6 +92,7 @@ ENGINE_REGISTRY         # dict of alias -> EngineEntry
 
 `EngineEntry` carries `alias`, `adapter_class`, `description`, `input_sample_rate`,
 `output_sample_rate`, `license`, `extras`, and `kind` (`"sr"`, `"denoise"`, `"enhance"` or `"separate"`).
+`rate_note` is optional: `audiosronnx list` prints it in place of the two rates.
 `kind` is what `load_sr`, `load_denoise` and `load_separate` filter on.
 
 ## Behaviour worth knowing
