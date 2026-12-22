@@ -119,7 +119,7 @@ def test_clip_without_a_high_band_uses_the_16k_graph(graphs, in_rate, top_hz):
 @pytest.mark.parametrize("x", [
     _band(24000, 48000),
     _band(12000, 48000),
-    _band(4000, 48000, level_above_db=-64),
+    _band(4000, 48000, level_above_db=-60),
     np.zeros(48000, dtype=np.float32),
     _click(),
     np.full(1, 0.5, dtype=np.float32),

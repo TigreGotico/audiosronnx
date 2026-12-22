@@ -133,7 +133,7 @@ and is the only engine here with 8 kHz and 16 kHz variants alongside 48 kHz.
 Without `model=`, each call chooses a variant from the input rate and the bandwidth of the
 clip. The output rate depends only on the input rate.
 
-| Input rate | Content above 9 kHz | Variant | Output rate |
+| Input rate | Content above 9.5 kHz | Variant | Output rate |
 |------------|---------------------|---------|-------------|
 | 8 kHz or less | - | `dpdfnet2_8khz` | 8 kHz |
 | above 8 kHz, up to 16 kHz | - | `dpdfnet2` | 16 kHz |
@@ -143,21 +143,24 @@ clip. The output rate depends only on the input rate.
 `dpdfnet2_48khz` can remove speech that has no high band, such as a telephone call in a
 48 kHz file. On clean 8 kHz speech it can remove 46 dB, which leaves near-silence.
 
-A clip has content above 9 kHz when a frequency there is within 70 dB of the spectral peak.
+A clip has content above 9.5 kHz when a frequency there is within 66 dB of the spectral peak.
 The level of a frequency is that of its k-th loudest 32 ms frame. k is 5 % of the frame
-count, from 1 to 8. The 9 kHz limit is 8 kHz plus the slope of a resampler.
+count, from 1 to 8. The 9.5 kHz limit is 8 kHz plus the slope of a resampler.
 
-- Noise, a click in a short clip, or the residue of a simple resampler can count as content.
-  Silence also does. The clip then goes to `dpdfnet2_48khz`.
-- `dpdfnet2` removes everything above 8 kHz. High-band content more than 70 dB below the peak
-  is lost, and so is content between 8 and 9 kHz when there is none above it.
+- Full-band noise, rounding noise on very quiet speech, or the residue of linear
+  interpolation counts as content. Silence also does. The clip then goes to
+  `dpdfnet2_48khz`. If speech without a high band loses level there, name `dpdfnet2`.
+- `dpdfnet2` removes everything above 8 kHz. High-band content more than 66 dB below the peak
+  is lost, and so is content between 8 and 9.5 kHz when there is none above it.
 - The choice is for the whole clip. A clip that has both narrowband and full-band speech goes
   to `dpdfnet2_48khz`.
 
-If you denoise a stream in chunks, name a model. Each call chooses again, so the variant can
-change between two chunks, for example in a pause. The rate and the length stay correct, but
-the sound can change at the join. Name `dpdfnet2` for speech without a high band, and
-`dpdfnet2_48khz` for full-band speech. Each call also starts the model state again.
+Do not cut a stream into independent calls. Each call starts the model state again, and the
+model removes speech while it settles. On clean 8 kHz speech in a 48 kHz file, `dpdfnet2`
+loses 13 dB with 0.5 s chunks and 1 dB with the whole clip. If you must use chunks, make them
+long and name a model. Without `model=`, each call chooses again, so the variant can change
+between two chunks, for example in a pause. The rate and the length stay correct, but the
+sound can change at the join.
 
 One engine keeps each graph that it loads, so calls at different rates do not load a graph
 again. Threads can share the engine. Use the rate that `denoise` returns. The

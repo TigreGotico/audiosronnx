@@ -74,8 +74,8 @@ _AUTO_MODELS = ("dpdfnet2_8khz", "dpdfnet2", _DEFAULT_MODEL)
 #: The 48 kHz graph can remove speech that has no high band. Such a clip has nothing
 #: above this edge (8 kHz plus the slope of a resampler) within this depth of its peak.
 _NARROW_MODEL = "dpdfnet2"
-_NARROW_EDGE_HZ = 9000
-_NARROW_DEPTH_DB = 70
+_NARROW_EDGE_HZ = 9500
+_NARROW_DEPTH_DB = 66
 
 #: the offline ISTFT path advances the output by 4 hops (== 2 windows); the noisy
 #: reference is realigned by that much before attenuation-limit blending.
@@ -92,9 +92,9 @@ class DPDFNetAdapter(Denoiser):
         Determines the native sample rate; input is resampled to it and the result
         is returned at that rate. ``None`` (default) chooses the variant from the
         input rate and the bandwidth of each call. A clip above 16 kHz without
-        content above 9 kHz runs through the 16 kHz variant, and the result is
+        content above 9.5 kHz runs through the 16 kHz variant, and the result is
         resampled to 48 kHz, so the output rate depends only on the input rate.
-        The two graphs differ in sound: name a model to denoise a stream in chunks.
+        The two graphs differ in sound: name a model if you denoise in chunks.
         ``sample_rate`` then reports the rate of the last call (48000 before the
         first one). Threads that share one engine must use the rate that
         :meth:`denoise` returns.
