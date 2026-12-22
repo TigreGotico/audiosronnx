@@ -48,10 +48,12 @@ class EngineEntry:
     #: pip extras key (empty when the base install already covers the engine).
     extras: str = ""
     #: task family — ``"sr"`` (bandwidth-extension/super-resolution → 48 kHz),
-    #: ``"denoise"`` (noise removal, sample-rate preserving), ``"enhance"``
+    #: ``"denoise"`` (noise removal, no bandwidth extension), ``"enhance"``
     #: (holistic restoration) or ``"separate"`` (one signal per speaker).
     #: ``load_sr`` / ``load_denoise`` / ``load_separate`` filter on this.
     kind: str = "sr"
+    #: replaces the two rates in ``audiosronnx list`` when they depend on the input
+    rate_note: str = ""
 
 
 ENGINE_REGISTRY: Dict[str, EngineEntry] = {}
@@ -81,6 +83,11 @@ def available_models() -> List[str]:
 # --------------------------------------------------------------------------- #
 # Adapter base class
 # --------------------------------------------------------------------------- #
+def _reject_unknown(kwargs: dict) -> None:
+    if kwargs:
+        raise TypeError(f"unexpected keyword argument {next(iter(kwargs))!r}")
+
+
 class SRModel(abc.ABC):
     """Abstract base for per-engine audio super-resolution adapters.
 
@@ -95,8 +102,9 @@ class SRModel(abc.ABC):
     #: (the adapter handles arbitrary input rates itself).
     input_sample_rate: int = 16000
 
-    def __init__(self, **cfg):
-        self._cfg = cfg
+    # load_*() always passes these three, so an engine with no __init__ takes them.
+    def __init__(self, *, providers=None, cache_dir=None, revision=None, **unknown):
+        _reject_unknown(unknown)
 
     # ------------------------------------------------------------------ #
     # backend hook
@@ -163,23 +171,29 @@ class SRModel(abc.ABC):
 class Denoiser(abc.ABC):
     """Abstract base for per-engine denoise / enhance adapters.
 
-    Unlike :class:`SRModel`, a denoiser preserves the sample rate: it cleans the
-    signal rather than extending its band. Subclasses implement
+    Unlike :class:`SRModel`, a denoiser does not extend the band: it cleans the
+    signal. Subclasses implement
     :meth:`_denoise_array` — the pure numeric core that maps a mono float32 array
     (already resampled to the model's native rate) to a cleaned array at that same
     rate. The public :meth:`denoise` returns ``(out, rate)`` where ``rate`` is the
-    model's native rate; callers resample back to their target if they need to.
+    model's native rate; callers resample back to their target if they need to. An
+    adapter whose model depends on the input rate overrides :meth:`_output_rate`.
     """
 
     #: Native sample rate the model runs at (Hz); input is resampled to this.
     input_sample_rate: int = 48000
 
-    def __init__(self, **cfg):
-        self._cfg = cfg
+    # load_*() always passes these three, so an engine with no __init__ takes them.
+    def __init__(self, *, providers=None, cache_dir=None, revision=None, **unknown):
+        _reject_unknown(unknown)
 
     @abc.abstractmethod
     def _denoise_array(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:
         """Denoise mono float32 ``audio`` at ``sample_rate`` -> array at the model rate."""
+
+    def _output_rate(self, sample_rate: int) -> int:
+        """Rate of the array that :meth:`_denoise_array` returns for this input rate."""
+        return self.input_sample_rate
 
     def denoise(
         self, audio: AudioLike, sample_rate: Optional[int] = None
@@ -187,9 +201,9 @@ class Denoiser(abc.ABC):
         """Denoise audio. Returns ``(out, rate)`` at the model's native rate."""
         x, sr = load_audio(audio, sample_rate)
         if x.size == 0:
-            return np.zeros(0, dtype=np.float32), self.input_sample_rate
+            return np.zeros(0, dtype=np.float32), self._output_rate(sr)
         out = self._denoise_array(np.ascontiguousarray(x, dtype=np.float32), sr)
-        return np.ascontiguousarray(out, dtype=np.float32), self.input_sample_rate
+        return np.ascontiguousarray(out, dtype=np.float32), self._output_rate(sr)
 
     def denoise_file(self, in_path: str, out_path: str) -> str:
         """Denoise one audio file and write a 16-bit WAV. Returns ``out_path``."""
@@ -234,8 +248,9 @@ class Separator(abc.ABC):
     #: Number of sources the model returns.
     num_sources: int = 2
 
-    def __init__(self, **cfg):
-        self._cfg = cfg
+    # load_*() always passes these three, so an engine with no __init__ takes them.
+    def __init__(self, *, providers=None, cache_dir=None, revision=None, **unknown):
+        _reject_unknown(unknown)
 
     @abc.abstractmethod
     def _separate_array(self, audio: np.ndarray, sample_rate: int) -> List[np.ndarray]:

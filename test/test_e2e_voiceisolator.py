@@ -467,11 +467,10 @@ def test_silence_stays_finite():
     assert np.isfinite(out).all()
 
 
-def test_non_finite_input_does_not_propagate():
-    """A streaming state carries forward, so one NaN must not poison the rest."""
+def test_non_finite_input_raises():
     x = np.array([0.1, np.nan, np.inf, -np.inf] * 4000, dtype=np.float32)
-    out, _ = _isolator().denoise(x, _SR)
-    assert np.isfinite(out).all()
+    with pytest.raises(ValueError, match="audio contains NaN/inf"):
+        _isolator().denoise(x, _SR)
 
 
 def test_extremely_loud_input():

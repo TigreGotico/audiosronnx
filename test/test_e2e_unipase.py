@@ -171,10 +171,10 @@ def test_unipase_silence_stays_finite():
     assert float(np.max(np.abs(out))) == 0.0
 
 
-def test_unipase_non_finite_input_does_not_propagate():
+def test_unipase_non_finite_input_raises():
     x = np.array([0.1, np.nan, np.inf, -np.inf] * 4000, dtype=np.float32)
-    out, _ = _engine().denoise(x, _SR)
-    assert np.isfinite(out).all()
+    with pytest.raises(ValueError, match="audio contains NaN/inf"):
+        _engine().denoise(x, _SR)
 
 
 def test_unipase_extremely_loud_input():

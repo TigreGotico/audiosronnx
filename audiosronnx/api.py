@@ -95,7 +95,7 @@ def load_denoise(
 
     Example:
         >>> from audiosronnx import load_denoise
-        >>> dn = load_denoise("deepfilternet")
+        >>> dn = load_denoise("dpdfnet")
         >>> clean, rate = dn.denoise("noisy.wav")
     """
     entry = get_engine(engine)

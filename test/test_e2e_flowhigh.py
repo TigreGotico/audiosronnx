@@ -153,10 +153,10 @@ def test_flowhigh_single_sample():
     assert np.isfinite(out).all()
 
 
-def test_flowhigh_non_finite_input_does_not_propagate():
+def test_flowhigh_non_finite_input_raises():
     x = np.array([0.1, np.nan, np.inf, -np.inf] * 4000, dtype=np.float32)
-    out, _ = _engine().upscale(x, 16000)
-    assert np.isfinite(out).all()
+    with pytest.raises(ValueError, match="audio contains NaN/inf"):
+        _engine().upscale(x, 16000)
 
 
 def test_flowhigh_extremely_loud_input():

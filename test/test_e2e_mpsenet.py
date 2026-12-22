@@ -156,10 +156,10 @@ def test_mpsenet_sub_frame_input():
     assert np.isfinite(out).all()
 
 
-def test_mpsenet_non_finite_input_does_not_propagate():
+def test_mpsenet_non_finite_input_raises():
     x = np.array([0.1, np.nan, np.inf, -np.inf] * 4000, dtype=np.float32)
-    out, _ = _denoiser().denoise(x, _SR)
-    assert np.isfinite(out).all()
+    with pytest.raises(ValueError, match="audio contains NaN/inf"):
+        _denoiser().denoise(x, _SR)
 
 
 def test_mpsenet_extremely_loud_input():

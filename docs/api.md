@@ -24,6 +24,9 @@ load_sr(engine="lavasr", *, providers=None, cache_dir=None, revision=None, **eng
 | `revision` | pin a different HuggingFace revision |
 | `**engine_kwargs` | forwarded to the adapter, e.g. `denoise=True`, `precision="int8"` |
 
+A keyword that the engine does not take raises `TypeError`. A custom engine that takes its
+own keywords names them in `__init__` and passes no other keyword to the base class.
+
 ### `SRModel`
 
 | Method | Returns |
@@ -33,8 +36,8 @@ load_sr(engine="lavasr", *, providers=None, cache_dir=None, revision=None, **eng
 | `upscale_dir(in_dir, out_dir, *, pattern=None)` | list of written paths |
 | `sample_rate` | output rate (always 48000, the constant `OUTPUT_SAMPLE_RATE`) |
 
-`audio` is a path, raw `int16` PCM bytes, or a numpy array. `sample_rate` is required for
-arrays and bytes, and ignored for paths.
+`audio` is a path, WAV bytes, raw `int16` PCM bytes, or a numpy array. `sample_rate` is
+required for arrays and raw PCM bytes, and ignored for paths and WAV bytes.
 
 ## Denoising
 
@@ -51,7 +54,7 @@ Same arguments. Passing a bandwidth-extension alias raises `ValueError`.
 | `denoise(audio, sample_rate=None)` | `(np.ndarray float32 mono, rate)` |
 | `denoise_file(in_path, out_path)` | `out_path` |
 | `denoise_dir(in_dir, out_dir, *, pattern=None)` | list of written paths |
-| `sample_rate` | the engine's native rate |
+| `sample_rate` | the engine's native rate. For `dpdfnet` without `model=`, the rate of the last call |
 
 A denoiser returns audio at **its own native rate**, not the input rate. Input at another
 rate is resampled in. Check the returned rate rather than assuming it round-trips:
@@ -89,6 +92,7 @@ ENGINE_REGISTRY         # dict of alias -> EngineEntry
 
 `EngineEntry` carries `alias`, `adapter_class`, `description`, `input_sample_rate`,
 `output_sample_rate`, `license`, `extras`, and `kind` (`"sr"`, `"denoise"`, `"enhance"` or `"separate"`).
+`rate_note` is optional: `audiosronnx list` prints it in place of the two rates.
 `kind` is what `load_sr`, `load_denoise` and `load_separate` filter on.
 
 ## Behaviour worth knowing
@@ -96,8 +100,13 @@ ENGINE_REGISTRY         # dict of alias -> EngineEntry
 - **Output is always mono float32.** Stereo input is averaged down.
 - **Empty input returns empty output**, not an error.
 - **Length is preserved** by denoisers, and scaled by `48000/input_rate` by SR engines.
-- **Silent or non-finite input yields finite output.** Engines that normalise by RMS or
-  peak short-circuit rather than dividing by zero.
+- **Silent input yields finite output.** Engines that normalise by RMS or peak
+  short-circuit rather than dividing by zero.
+- **A NaN or infinite sample raises `ValueError`**, in an array or in a file. A file that
+  is absent or that cannot be decoded also raises `ValueError`.
+- **`audiosronnx.audio.write_wav` takes float audio.** It rounds to 16-bit PCM and clips
+  to [-1, 1]. An integer array raises `TypeError`, and a NaN or infinite sample raises
+  `ValueError`.
 - **Models download on first use** to `~/.local/share/audiosronnx` (or `$XDG_DATA_HOME`),
   pinned by revision.
 - **Sessions are created lazily**, on the first call rather than at construction.
