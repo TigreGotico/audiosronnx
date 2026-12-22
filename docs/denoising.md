@@ -409,15 +409,10 @@ the only problem.
 
 **Give it 48 kHz recordings.** The model is built for them. The engine resamples a recording
 at a lower rate, but the band above that recording stays empty, and the model can then remove
-clean speech. The upstream code does the same. On four clean clips of 3 s, compared with the
-resampled input:
-
-| Clip | Correlation | Change at 2-4 kHz | Change at 4-7 kHz |
-|---|---|---|---|
-| `speech8k.wav`, 8 kHz | 0.996 | -0.3 dB | no signal |
-| `two_voices.flac` from 1 s, 16 kHz | 1.000 | 0.0 dB | 0.0 dB |
-| `two_voices.flac` from 7 s, 16 kHz | 0.910 | -3.2 dB | -6.9 dB |
-| `speech16k.wav`, 16 kHz | 0.542 | -9.0 dB | -14.5 dB |
+clean speech. The upstream code does the same. On four clean clips of 3 s, `speech8k.wav`
+and one part of `two_voices.flac` stay almost unchanged. Another part of `two_voices.flac`
+loses 3 dB at 2-4 kHz and 7 dB at 4-7 kHz. `speech16k.wav` loses 9 dB and 14 dB there, and
+its correlation with the input is only 0.54.
 
 The loss is not predictable from the rate. For a recording at 8 or 16 kHz, use `dpdfnet`
 against noise: on the same clips its correlation is 0.998 or more. Use `voiceisolator`
