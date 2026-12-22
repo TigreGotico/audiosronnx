@@ -77,7 +77,6 @@ def test_list_groups_both_kinds(capsys):
     assert "dpdfnet" in out and "lavasr" in out
 
 
-@pytest.mark.xfail(strict=True, reason="4a.03")
 @pytest.mark.parametrize("command, message", [
     (["denoise", "in.wav", "out.wav", "--model", "bogus"], "unknown dpdfnet model 'bogus'"),
     (["denoise-dir", "in", "out", "--engine", "gtcrn", "--model", "x"],

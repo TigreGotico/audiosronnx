@@ -106,7 +106,6 @@ def test_upscale_wav_bytes_uses_header_rate(tmp_path, speech16k_path):
     np.testing.assert_array_equal(m.seen[0], expected)
 
 
-@pytest.mark.xfail(strict=True, reason="4a.03")
 @pytest.mark.parametrize("alias", sorted(ENGINE_REGISTRY))
 def test_unknown_keyword_raises_type_error(alias):
     load = {"sr": load_sr, "separate": load_separate}.get(ENGINE_REGISTRY[alias].kind, load_denoise)

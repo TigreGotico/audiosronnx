@@ -24,6 +24,9 @@ load_sr(engine="lavasr", *, providers=None, cache_dir=None, revision=None, **eng
 | `revision` | pin a different HuggingFace revision |
 | `**engine_kwargs` | forwarded to the adapter, e.g. `denoise=True`, `precision="int8"` |
 
+A keyword that the engine does not take raises `TypeError`. A custom engine that takes its
+own keywords names them in `__init__` and passes no other keyword to the base class.
+
 ### `SRModel`
 
 | Method | Returns |

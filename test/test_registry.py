@@ -80,10 +80,9 @@ def test_load_sr_refuses_denoise_and_enhance_engines(engine):
         load_sr(engine)
 
 
-@pytest.mark.xfail(strict=True, reason="4a.06")
 def test_docstring_default_matches_signature():
     default = inspect.signature(load_denoise).parameters["engine"].default
     summary, example = load_denoise.__doc__.split("Returns:")
-    assert f'("{default}" (default)' in summary
+    assert f'``"{default}"`` (default)' in summary
     assert f'load_denoise("{default}")' in example
     assert not [e.alias for e in ENGINE_REGISTRY.values() if "52 KB" in e.description]
