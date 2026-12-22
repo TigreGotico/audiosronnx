@@ -89,12 +89,11 @@ def test_sidon_single_sample(load_engine):
     assert np.isfinite(out).all()
 
 
-def test_sidon_non_finite_input_does_not_propagate(load_engine):
+def test_sidon_non_finite_input_raises(load_engine):
     model = load_engine("sidon")
     x = np.array([0.1, np.nan, np.inf, -np.inf] * 4000, dtype=np.float32)
-    out, sr = model.upscale(x, 16000)
-    assert sr == 48000
-    assert np.isfinite(out).all()  # non-finite peak -> silent, finite output
+    with pytest.raises(ValueError, match="audio contains NaN/inf"):
+        model.upscale(x, 16000)
 
 
 def test_sidon_extremely_loud_input(load_engine):

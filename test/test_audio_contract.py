@@ -123,7 +123,6 @@ def test_array_without_rate():
         load_audio(TONE.astype(np.float32))
 
 
-@pytest.mark.xfail(strict=True, reason="4a.07")
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 @pytest.mark.parametrize("index", [0, 5, -1])
 def test_nan_sample(index, dtype):
@@ -133,7 +132,6 @@ def test_nan_sample(index, dtype):
         _load(x)
 
 
-@pytest.mark.xfail(strict=True, reason="4a.07")
 @pytest.mark.parametrize("value", [np.inf, -np.inf])
 @pytest.mark.parametrize("index", [0, 5, -1])
 def test_inf_sample(index, value):
@@ -289,7 +287,6 @@ def test_wav_zero_frames(tmp_path):
     _assert_audio(load_audio(path), np.zeros(0), sr=22050)
 
 
-@pytest.mark.xfail(strict=True, reason="4a.07")
 def test_wav_garbage_file(tmp_path):
     path = tmp_path / "a.wav"
     path.write_bytes(b"this is not audio" * 100)
@@ -297,13 +294,11 @@ def test_wav_garbage_file(tmp_path):
         load_audio(str(path))
 
 
-@pytest.mark.xfail(strict=True, reason="4a.07")
 def test_wav_missing_file(tmp_path):
     with pytest.raises(ValueError, match="audio file not found"):
         load_audio(str(tmp_path / "missing.wav"))
 
 
-@pytest.mark.xfail(strict=True, reason="4a.07")
 @pytest.mark.parametrize("value", [np.nan, np.inf])
 def test_wav_non_finite_file(tmp_path, value):
     path = str(tmp_path / "a.wav")
@@ -314,7 +309,6 @@ def test_wav_non_finite_file(tmp_path, value):
 
 # --------------------------------------------------------------------------- writing
 
-@pytest.mark.xfail(strict=True, reason="4a.07")
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_write_roundtrip(tmp_path, dtype):
     path = str(tmp_path / "a.wav")
@@ -326,7 +320,6 @@ def test_write_roundtrip(tmp_path, dtype):
     assert load_audio(path)[0].tolist() == [32767 / 32768, -1.0]
 
 
-@pytest.mark.xfail(strict=True, reason="4a.07")
 @pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
 def test_write_nan(tmp_path, value):
     path = tmp_path / "a.wav"
@@ -335,7 +328,6 @@ def test_write_nan(tmp_path, value):
     assert not path.exists()
 
 
-@pytest.mark.xfail(strict=True, reason="4a.07")
 @pytest.mark.parametrize("dtype", [np.int16, np.int32, np.uint8])
 def test_write_int16_array(tmp_path, dtype):
     path = tmp_path / "a.wav"
