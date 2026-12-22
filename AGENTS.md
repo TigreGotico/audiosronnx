@@ -16,6 +16,7 @@ audiosronnx removes noise from speech and extends narrowband speech to 48 kHz. A
 | `audiosronnx/api.py` | `load_sr`, `load_denoise`, `load_separate`, `available_models`, `available_denoisers`, `available_separators` |
 | `audiosronnx/base.py` | The `SRModel`, `Denoiser` and `Separator` contracts, `EngineEntry`, `ENGINE_REGISTRY`, `register_engine` |
 | `audiosronnx/separation.py` | Permutation alignment and `main_voice` |
+| `audiosronnx/mute.py` | `mute_other_voices`: silence where only another voice talks |
 | `audiosronnx/audio.py` | Audio input: paths, `int16` bytes, numpy arrays, resampling |
 | `audiosronnx/engines/` | One adapter for each engine |
 | `audiosronnx/cli.py` | The `audiosronnx` command |

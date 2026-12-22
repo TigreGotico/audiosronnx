@@ -65,6 +65,8 @@ clean, rate = load_denoise("gtcrn").denoise("input_48k.wav")   # rate == 16000
 ```python
 load_separate(engine="mossformer2ss", *, providers=None, cache_dir=None, revision=None, **engine_kwargs) -> Separator
 main_voice(sources, rate, enrollment=None, embedder="titanet-large") -> np.ndarray
+mute_other_voices(audio, rate, diarizer=None, *, main_threshold=0.5, other_threshold=0.3,
+                  join_gap=0.3, min_piece=0.5, trim=0.1) -> (np.ndarray, [(start, end), ...])
 ```
 
 | `Separator` member | Returns |

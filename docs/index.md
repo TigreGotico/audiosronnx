@@ -36,7 +36,7 @@ print(rate, wide_rate, wide.shape)
 | Page | Contents |
 | :--- | :--- |
 | [denoising.md](denoising.md) | Every denoise engine, the measured board, and how to choose one |
-| [separation.md](separation.md) | Splitting voices apart (`load_separate`) and picking the main voice |
+| [separation.md](separation.md) | Splitting voices apart (`load_separate`), picking the main voice, muting the other voices |
 | [engines.md](engines.md) | Every bandwidth-extension engine: architecture, rates, size, options, precision |
 | [api.md](api.md) | `load_sr`, `load_denoise`, `load_separate`, the `SRModel`, `Denoiser` and `Separator` contracts, the registry |
 | [cli.md](cli.md) | Command-line reference |
