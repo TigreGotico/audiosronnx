@@ -112,12 +112,11 @@ def test_crossfades_sum_to_one(n):
     np.testing.assert_allclose(total, 1.0, atol=1e-6)
 
 
-def test_non_finite_samples_are_read_as_silence():
+def test_non_finite_input_raises():
     x = _noise(4800)
-    clean = x.copy()
-    x[[10, 500, 900]] = np.nan, np.inf, -np.inf
-    clean[[10, 500, 900]] = 0.0
-    np.testing.assert_allclose(_fake(0.0).denoise(x, _SR)[0], clean, atol=1e-7)
+    x[500] = np.nan
+    with pytest.raises(ValueError, match="audio contains NaN/inf"):
+        _fake(0.0).denoise(x, _SR)
 
 
 def test_resamples_to_48k():

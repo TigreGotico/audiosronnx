@@ -379,8 +379,7 @@ load_denoise("inworld")
 
 A clip of 8 s or less is a single pass. A longer clip runs in 8 s windows with 2 s linear
 crossfades, and the last window ends at the end of the clip, as upstream does. The STFT and
-the windows run in numpy. NaN and infinite samples are read as silence, where upstream
-raises an error.
+the windows run in numpy.
 
 The graph needs several gigabytes of memory for a full window and is slow on a CPU. Use
 `dpdfnet` when noise is the only problem.

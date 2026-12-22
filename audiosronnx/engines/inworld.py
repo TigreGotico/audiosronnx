@@ -125,10 +125,8 @@ class InworldAdapter(Denoiser):
 
     def _denoise_array(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:
         self._ensure_models()
-        x = np.nan_to_num(np.asarray(audio, dtype=np.float32).reshape(-1),
-                          nan=0.0, posinf=0.0, neginf=0.0)
         # torchaudio's "kaiser_best" preset, the resampler of the upstream pipeline
-        x = kaiser_resample(x, sample_rate, _SR, lowpass_filter_width=64,
+        x = kaiser_resample(audio, sample_rate, _SR, lowpass_filter_width=64,
                             rolloff=0.9475937167399596)
         if x.size <= _WINDOW:
             return self._run_window(x)
