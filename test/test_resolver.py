@@ -4,7 +4,9 @@ from __future__ import annotations
 import os
 
 import pytest
+from huggingface_hub.errors import LocalEntryNotFoundError
 
+from audiosronnx.engines import metadenoiser
 from audiosronnx.resolver import (
     get_cache_dir,
     is_onnx_path,
@@ -46,3 +48,13 @@ def test_resolve_local_onnx(tmp_path):
 def test_resolve_missing_raises():
     with pytest.raises(FileNotFoundError):
         resolve("nonexistent-model.onnx")
+
+
+@pytest.mark.xfail(strict=True, reason="reported as a file that the repository does not hold")
+def test_metadenoiser_keeps_the_network_error(monkeypatch):
+    def offline(*args, **kwargs):
+        raise LocalEntryNotFoundError("offline")
+
+    monkeypatch.setattr(metadenoiser, "resolve", offline)
+    with pytest.raises(LocalEntryNotFoundError):
+        metadenoiser.MetaDenoiserAdapter()._ensure_models()
