@@ -6,8 +6,9 @@ import os
 import numpy as np
 import pytest
 
+from audiosronnx import load_denoise, load_separate, load_sr
 from audiosronnx.audio import read_wav, resample
-from audiosronnx.base import SRModel
+from audiosronnx.base import ENGINE_REGISTRY, SRModel
 
 
 class DummySR(SRModel):
@@ -103,3 +104,14 @@ def test_upscale_wav_bytes_uses_header_rate(tmp_path, speech16k_path):
     expected, expected_sr = read_wav(speech16k_path)
     assert m.seen[1] == expected_sr == 16000
     np.testing.assert_array_equal(m.seen[0], expected)
+
+
+@pytest.mark.parametrize("alias", sorted(ENGINE_REGISTRY))
+def test_unknown_keyword_raises_type_error(alias):
+    load = {"sr": load_sr, "separate": load_separate}.get(ENGINE_REGISTRY[alias].kind, load_denoise)
+    with pytest.raises(TypeError, match="unexpected keyword argument 'nonsense'"):
+        load(alias, nonsense=1)
+
+
+def test_engine_without_init_accepts_the_loader_keywords():
+    assert DummySR(providers=None, cache_dir=None, revision=None).sample_rate == 48000

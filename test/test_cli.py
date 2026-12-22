@@ -75,3 +75,17 @@ def test_list_groups_both_kinds(capsys):
     out = capsys.readouterr().out
     assert "super-resolution" in out and "denoising" in out
     assert "dpdfnet" in out and "lavasr" in out
+
+
+@pytest.mark.parametrize("command, message", [
+    (["denoise", "in.wav", "out.wav", "--model", "bogus"], "unknown dpdfnet model 'bogus'"),
+    (["denoise-dir", "in", "out", "--engine", "gtcrn", "--model", "x"],
+     "unexpected keyword argument 'model'"),
+    (["upscale", "in.wav", "out.wav", "--engine", "novasr", "--denoise"],
+     "unexpected keyword argument 'denoise'"),
+])
+def test_unknown_model_is_an_argparse_error(capsys, command, message):
+    with pytest.raises(SystemExit) as exit_info:
+        main(command)
+    assert exit_info.value.code == 2
+    assert f"error: {message}" in capsys.readouterr().err

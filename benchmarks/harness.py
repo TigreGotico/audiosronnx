@@ -163,12 +163,17 @@ def _score_sample(plan: TrackPlan, out: np.ndarray, out_sr: int,
 # --------------------------------------------------------------------------- #
 # Engine loading
 # --------------------------------------------------------------------------- #
+# The board compares fixed checkpoints. Without model=, dpdfnet follows the input rate.
+_BOARD_KWARGS = {"dpdfnet": {"model": "dpdfnet2_48khz"}}
+
+
 def _load_engine(alias: str, kind: str, providers, cache_dir):
     from audiosronnx import load_denoise, load_sr
 
     if kind == "sr":
         return load_sr(alias, providers=providers, cache_dir=cache_dir)
-    return load_denoise(alias, providers=providers, cache_dir=cache_dir)
+    return load_denoise(alias, providers=providers, cache_dir=cache_dir,
+                        **_BOARD_KWARGS.get(alias, {}))
 
 
 def _run_engine(engine, kind: str, audio: np.ndarray, sr: int):

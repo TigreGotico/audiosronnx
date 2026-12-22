@@ -26,7 +26,7 @@ print(rate, wide_rate, wide.shape)
 ```
 
 ```text
-48000 48000 (144000,)
+8000 48000 (144000,)
 ```
 
 [`examples/denoise_then_upscale.py`](../examples/denoise_then_upscale.py) is the same pipeline as a script.
