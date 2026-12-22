@@ -37,7 +37,9 @@ _SPEC_HEAD = "spec_head.onnx"
 _DENOISER = "denoiser_core.onnx"
 
 # Enhancer DSP constants (must match the exported graph's training front-end).
-_ENH_SR = 44100
+# Upstream feeds 48 kHz audio to the 44.1 kHz mel filterbank of the checkpoint.
+_ENH_SR = 48000
+_MEL_SR = 44100
 _OUT_SR = 48000
 _ENH_NFFT = 2048
 _ENH_HOP = 512
@@ -86,7 +88,7 @@ class LavaSRAdapter(SRModel):
         self._backbone = None
         self._head = None
         self._denoiser = None
-        self._mel_fb = _build_mel_filterbank(_ENH_SR, _ENH_NFFT, _ENH_MELS, 0.0, 8000.0)
+        self._mel_fb = _build_mel_filterbank(_MEL_SR, _ENH_NFFT, _ENH_MELS, 0.0, 8000.0)
 
     # ------------------------------------------------------------------ #
     def _ensure_models(self) -> None:
@@ -123,7 +125,6 @@ class LavaSRAdapter(SRModel):
         enh_in = _resample(wave16, _DEN_SR, _ENH_SR)
         enhanced = self._run_enhancer(enh_in)
         merged = _spectral_merge(enh_in, enhanced, _ENH_SR, cutoff, 1024)
-        merged = _resample(merged, _ENH_SR, _OUT_SR)
         return np.clip(merged, -1.0, 1.0).astype(np.float32)
 
     # ------------------------------------------------------------------ #

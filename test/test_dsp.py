@@ -91,7 +91,7 @@ def _merged_probe_level(x, sr, probe_hz, **kwargs):
     model = LavaSRAdapter(**kwargs)
     model._backbone = object()  # no weights: the enhancer is a 0.1 tone
     model._run_enhancer = lambda w: (
-        0.1 * np.sin(2 * np.pi * probe_hz * np.arange(len(w)) / 44100)
+        0.1 * np.sin(2 * np.pi * probe_hz * np.arange(len(w)) / 48000)
     ).astype(np.float32)
     out, rate = model.upscale(x, sr)
     k = int(round(probe_hz * len(out) / rate))
@@ -142,7 +142,6 @@ def test_lavasr_measured_cutoff_follows_short_speech_over_hum(seconds, speech_se
     assert 3900 <= _measured_cutoff(x.astype(np.float32), 16000) <= 4300
 
 
-@pytest.mark.xfail(strict=True, reason="the enhancer is fed 44.1 kHz audio")
 def test_lavasr_enhancer_is_fed_48khz_audio():
     # Upstream resamples to 48 kHz and keeps the 44.1 kHz mel filterbank of the
     # checkpoint config. A 4 kHz tone is then at 4000 * 44100 / 48000 = 3675 Hz on
