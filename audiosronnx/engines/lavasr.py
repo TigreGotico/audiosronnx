@@ -57,7 +57,7 @@ class LavaSRAdapter(SRModel):
         Run the optional UL-UNAS denoiser before enhancement (default ``False``).
     cutoff_hz:
         Frequency below which the original signal is preserved in the spectral merge.
-        ``None`` (default) picks ``min(sample_rate, 16000) / 2``.
+        ``None`` (default) takes it from the measured bandwidth of each clip.
     providers:
         onnxruntime execution providers (default CPU).
     cache_dir:
@@ -112,13 +112,13 @@ class LavaSRAdapter(SRModel):
     # ------------------------------------------------------------------ #
     def _upscale_array(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:
         self._ensure_models()
-        cutoff = self._cutoff_hz
-        if cutoff is None:
-            cutoff = min(sample_rate, 16000) / 2.0
-
         wave16 = _resample(audio, sample_rate, _DEN_SR)
         if self._denoise and self._denoiser is not None:
             wave16 = self._run_denoiser(wave16)
+        cutoff = self._cutoff_hz
+        if cutoff is None:
+            # resampling leaves a residue above the Nyquist of a low-rate input
+            cutoff = min(_measured_cutoff(wave16, _DEN_SR), sample_rate / 2.0)
 
         enh_in = _resample(wave16, _DEN_SR, _ENH_SR)
         enhanced = self._run_enhancer(enh_in)
@@ -251,6 +251,27 @@ def _build_mel_filterbank(sr, n_fft, n_mels, fmin, fmax):
         down = (right - fft_freqs) / (right - center)
         fb[m] = np.maximum(0.0, np.minimum(up, down)) * (2.0 / max(1e-8, right - left))
     return fb
+
+
+def _measured_cutoff(audio: np.ndarray, sample_rate: int) -> float:
+    """Highest frequency within 60 dB of the spectral peak, in Hz.
+
+    The level of a bin is its k-th largest value over 32 ms Hann frames, with k
+    5 % of the frames, from 1 to 8. A few click frames do not set the band edge,
+    and brief speech in a long quiet clip still does. Silence gives the Nyquist
+    frequency.
+    """
+    from scipy import signal
+
+    frame = min(len(audio), int(0.032 * sample_rate))
+    freqs, _, power = signal.spectrogram(
+        audio, sample_rate, window="hann", nperseg=frame, noverlap=frame // 2
+    )
+    k = min(8, max(1, power.shape[1] // 20))
+    level = np.sort(power, axis=1)[:, -k]
+    if level.max() <= 0:
+        return sample_rate / 2.0
+    return float(freqs[level > level.max() * 1e-6][-1])
 
 
 def _spectral_merge(original, enhanced, sr, cutoff_hz, transition_bins):
