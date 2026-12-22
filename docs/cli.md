@@ -42,8 +42,8 @@ audiosronnx denoise-dir clips_in/ clips_out/ --engine gtcrn
 | `--engine` | denoise engine alias (default `dpdfnet`) |
 | `--model` | engine-specific checkpoint, e.g. `dpdfnet8`, `vb` |
 
-Output lands at the engine's native rate, which is not necessarily the input rate — see
-[api.md](api.md). `probe` the result if it matters.
+Output lands at the engine's native rate, which is not necessarily the input rate. Without
+`--model`, `dpdfnet` chooses its variant from the input rate. See [api.md](api.md). `probe` the result if it matters.
 
 ## Denoise, then upscale
 

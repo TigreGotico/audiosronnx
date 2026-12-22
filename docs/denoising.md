@@ -25,7 +25,7 @@ loaded as a denoiser by accident.
 
 | Engine | Rate | License | Notes |
 |--------|------|---------|-------|
-| [dpdfnet](#dpdfnet) (default) | 8 / 16 / **48 kHz** | Apache-2.0 | streaming, 8 variants, no extra deps |
+| [dpdfnet](#dpdfnet) (default) | 8 / 16 / 48 kHz, from the input | Apache-2.0 | streaming, 8 variants, no extra deps |
 | [mossformer2](#mossformer2) | **48 kHz** | Apache-2.0 | fullband |
 | [frcrn](#frcrn) | 16 kHz | Apache-2.0 | complex mask, two stacked UNets |
 | [mpsenet](#mpsenet) | 16 kHz | MIT | parallel magnitude + phase |
@@ -129,6 +129,21 @@ enhancement stage is one **stateful** ONNX graph consuming a single STFT frame a
 so only a Vorbis-windowed STFT/ISTFT runs outside it, in numpy. It needs no `libdf` wheel,
 and is the only engine here with 8 kHz and 16 kHz variants alongside 48 kHz.
 
+Without `model=`, each call chooses a variant from the input rate. The output has the
+native rate of that variant.
+
+| Input rate | Variant | Output rate |
+|------------|---------|-------------|
+| 8 kHz or less | `dpdfnet2_8khz` | 8 kHz |
+| above 8 kHz, up to 16 kHz | `dpdfnet2` | 16 kHz |
+| above 16 kHz | `dpdfnet2_48khz` | 48 kHz |
+
+One engine keeps each graph that it loads, so calls at different rates do not load a graph
+again. Threads can share the engine. Use the rate that `denoise` returns. The
+`sample_rate` property gives the rate of the last call, and 48000 before the first call.
+
+The measured board scores `dpdfnet2_48khz` on 16 kHz input.
+
 ```python
 load_denoise("dpdfnet", model="dpdfnet8")        # 16 kHz, highest quality
 load_denoise("dpdfnet", model="dpdfnet2_8khz")   # narrowband telephony
@@ -137,7 +152,7 @@ load_denoise("dpdfnet", attn_limit_db=12)        # keep a natural noise floor
 
 | `model` | Rate | Notes |
 |---------|------|-------|
-| `dpdfnet2_48khz` (default) | 48 kHz | balanced, fullband |
+| `dpdfnet2_48khz` | 48 kHz | balanced, fullband |
 | `dpdfnet8_48khz` | 48 kHz | highest quality, more compute |
 | `baseline` | 16 kHz | fastest, lowest compute |
 | `dpdfnet2` / `dpdfnet4` / `dpdfnet8` | 16 kHz | increasing quality |

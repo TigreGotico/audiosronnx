@@ -86,7 +86,7 @@ def _cmd_upscale_dir(args) -> int:
 def _cmd_denoise(args) -> int:
     dn = load_denoise(args.engine, **_denoise_kwargs(args))
     out_path = dn.denoise_file(args.input, args.output)
-    print(f"wrote {out_path} ({dn.sample_rate} Hz)")
+    print(f"wrote {out_path} ({read_wav(out_path)[1]} Hz)")
     return 0
 
 

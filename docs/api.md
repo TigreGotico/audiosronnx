@@ -51,7 +51,7 @@ Same arguments. Passing a bandwidth-extension alias raises `ValueError`.
 | `denoise(audio, sample_rate=None)` | `(np.ndarray float32 mono, rate)` |
 | `denoise_file(in_path, out_path)` | `out_path` |
 | `denoise_dir(in_dir, out_dir, *, pattern=None)` | list of written paths |
-| `sample_rate` | the engine's native rate |
+| `sample_rate` | the engine's native rate. For `dpdfnet` without `model=`, the rate of the last call |
 
 A denoiser returns audio at **its own native rate**, not the input rate. Input at another
 rate is resampled in. Check the returned rate rather than assuming it round-trips:

@@ -16,12 +16,13 @@ zeros — the ERB and spectral normalisation running-averages start at trained v
 zeroing them audibly damages the first second of output.
 
 Upstream ships variants at three sample rates and several capacities; the alias exposes
-them through ``model=``, defaulting to the balanced 48 kHz model:
+them through ``model=``. Without ``model=``, each call uses the balanced variant of the
+smallest native rate that holds the input rate (48 kHz above 16 kHz):
 
 ===================  ======  ==========================================
 model                rate    notes
 ===================  ======  ==========================================
-``dpdfnet2_48khz``   48 kHz  default — balanced, fullband
+``dpdfnet2_48khz``   48 kHz  balanced, fullband
 ``dpdfnet8_48khz``   48 kHz  highest quality, ~1.5x the compute
 ``baseline``         16 kHz  fastest / lowest compute
 ``dpdfnet2``         16 kHz  balanced
@@ -40,6 +41,7 @@ Reference
 from __future__ import annotations
 
 import os
+import threading
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
@@ -64,6 +66,8 @@ _MODELS: Dict[str, Tuple[str, int]] = {
     "dpdfnet8_48khz": ("dpdfnet8_48khz_hr.onnx", 48000),
 }
 _DEFAULT_MODEL = "dpdfnet2_48khz"
+#: the choice without ``model=``, in rate order
+_AUTO_MODELS = ("dpdfnet2_8khz", "dpdfnet2", _DEFAULT_MODEL)
 
 #: the offline ISTFT path advances the output by 4 hops (== 2 windows); the noisy
 #: reference is realigned by that much before attenuation-limit blending.
@@ -78,7 +82,10 @@ class DPDFNetAdapter(Denoiser):
     model:
         Which published variant to run (see the table in the module docstring).
         Determines the native sample rate; input is resampled to it and the result
-        is returned at that rate.
+        is returned at that rate. ``None`` (default) chooses the variant from the
+        input rate of each call. ``sample_rate`` then reports the rate of the last
+        call (48000 before the first one). Threads that share one engine must use
+        the rate that :meth:`denoise` returns.
     attn_limit_db:
         Cap the maximum attenuation, in dB, by blending the noisy signal back in
         (``None`` = unlimited, the default). A finite value such as ``12`` keeps a
@@ -92,7 +99,7 @@ class DPDFNetAdapter(Denoiser):
     def __init__(
         self,
         *,
-        model: str = _DEFAULT_MODEL,
+        model: Optional[str] = None,
         attn_limit_db: Optional[float] = None,
         providers: Optional[List[str]] = None,
         cache_dir: Optional[str] = None,
@@ -101,7 +108,9 @@ class DPDFNetAdapter(Denoiser):
         **cfg,
     ):
         super().__init__(**cfg)
-        if model not in _MODELS:
+        if model is None and onnx_path is not None:
+            model = _DEFAULT_MODEL  # one local file cannot serve three rates
+        if model is not None and model not in _MODELS:
             raise ValueError(
                 f"unknown dpdfnet model {model!r}; choose one of {sorted(_MODELS)}")
         if attn_limit_db is not None:
@@ -116,34 +125,44 @@ class DPDFNetAdapter(Denoiser):
         self._cache_dir = cache_dir
         self._revision = revision if revision is not None else _HF_REVISION
         self._onnx_path = onnx_path
-        self.input_sample_rate = _MODELS[model][1]
-        self._sess = None
-        self._init_state: Optional[np.ndarray] = None
+        self.input_sample_rate = _MODELS[model or _DEFAULT_MODEL][1]
+        #: model alias -> (session, initial state); never replaced once loaded
+        self._loaded: Dict[str, tuple] = {}
+        self._load_lock = threading.Lock()
 
     # ------------------------------------------------------------------ #
-    def _ensure_models(self) -> None:
-        if self._sess is not None:
-            return
-        import onnxruntime as ort
+    def _variant(self, sample_rate: int) -> str:
+        if self._model is not None:
+            return self._model
+        return next((m for m in _AUTO_MODELS if _MODELS[m][1] >= sample_rate),
+                    _DEFAULT_MODEL)
 
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = os.cpu_count() or 4
-        name = _MODELS[self._model][0]
-        path = self._onnx_path or resolve(
-            name, hf_repo=_HF_REPO, revision=self._revision, cache_dir=self._cache_dir)
-        self._sess = ort.InferenceSession(
-            path, sess_options=opts, providers=self._providers or ["CPUExecutionProvider"])
-        self._init_state = _initial_state(self._sess)
+    def _output_rate(self, sample_rate: int) -> int:
+        return _MODELS[self._variant(sample_rate)][1]
 
-    @property
-    def _win_len(self) -> int:
-        """Model window length, read back from the graph's frequency-bin count."""
-        bins = self._sess.get_inputs()[0].shape[-2]
-        return int((int(bins) - 1) * 2)
+    def _ensure_models(self, model: Optional[str] = None) -> tuple:
+        """Load a variant once and return ``(session, initial state)``."""
+        model = model or self._model or _DEFAULT_MODEL
+        with self._load_lock:
+            if model not in self._loaded:
+                import onnxruntime as ort
+
+                opts = ort.SessionOptions()
+                opts.intra_op_num_threads = os.cpu_count() or 4
+                path = self._onnx_path or resolve(
+                    _MODELS[model][0], hf_repo=_HF_REPO, revision=self._revision,
+                    cache_dir=self._cache_dir)
+                session = ort.InferenceSession(
+                    path, sess_options=opts,
+                    providers=self._providers or ["CPUExecutionProvider"])
+                self._loaded[model] = (session, _initial_state(session))
+            return self._loaded[model]
 
     def _denoise_array(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:
-        self._ensure_models()
-        sr = self.input_sample_rate
+        model = self._variant(sample_rate)
+        session, init_state = self._ensure_models(model)
+        sr = _MODELS[model][1]
+        self.input_sample_rate = sr  # for ``sample_rate``; no call reads it back
         x = np.asarray(audio, dtype=np.float32).reshape(-1)
         if sample_rate != sr:
             x = np.asarray(kaiser_resample(x, sample_rate, sr), dtype=np.float32)
@@ -151,34 +170,32 @@ class DPDFNetAdapter(Denoiser):
         if n_out == 0:
             return np.zeros(0, dtype=np.float32)
 
-        win_len = self._win_len
+        bins = int(session.get_inputs()[0].shape[-2])
+        win_len = (bins - 1) * 2
         hop = win_len // 2
         window = vorbis_window(win_len)
 
-        # upstream pads one window of silence so the tail flushes through the RNN
-        padded = np.pad(x, (0, win_len))
+        # the graph runs two windows behind the input; the third window of silence
+        # gives the last samples their full overlap
+        padded = np.pad(x, (0, 3 * win_len))
         spec = stft(padded, n_fft=win_len, hop_size=hop, win_size=win_len,
                     center=True, window=window).T           # [T, F] complex
         noisy = np.stack([spec.real, spec.imag], axis=-1).astype(np.float32)  # [T,F,2]
 
-        in_spec, in_state = (i.name for i in self._sess.get_inputs()[:2])
-        out_spec, out_state = (o.name for o in self._sess.get_outputs()[:2])
-        state = self._init_state.copy()
+        in_spec, in_state = (i.name for i in session.get_inputs()[:2])
+        out_spec, out_state = (o.name for o in session.get_outputs()[:2])
+        state = init_state.copy()
         frames = np.empty_like(noisy)
         for t in range(noisy.shape[0]):
             frame = np.ascontiguousarray(noisy[None, t: t + 1], dtype=np.float32)
-            enh, state = self._sess.run([out_spec, out_state],
-                                        {in_spec: frame, in_state: state})
+            enh, state = session.run([out_spec, out_state],
+                                     {in_spec: frame, in_state: state})
             frames[t] = enh[0, 0]
 
         frames = _apply_attn_limit(noisy, frames, self._attn_limit_db)
         wav = istft((frames[..., 0] + 1j * frames[..., 1]).T, n_fft=win_len,
                     hop_size=hop, win_size=win_len, center=True, window=window)
-        # the synthesis path runs two windows behind the input; drop that lead-in
-        wav = np.concatenate([wav[win_len * 2:], np.zeros(win_len * 2, dtype=np.float32)])
-        out = np.zeros(n_out, dtype=np.float32)
-        out[:min(n_out, wav.size)] = wav[:n_out]
-        return out
+        return wav[win_len * 2:win_len * 2 + n_out]
 
 
 def _initial_state(session) -> np.ndarray:
@@ -222,7 +239,8 @@ register_engine(EngineEntry(
     adapter_class=DPDFNetAdapter,
     description=(
         "DPDFNet (Ceva): dual-path-RNN DeepFilterNet2 streaming denoiser as a single "
-        "stateful ONNX graph, 8/16/48 kHz variants. Vorbis STFT in numpy, no libdf. "
+        "stateful ONNX graph, 8/16/48 kHz variants chosen from the input rate. Vorbis "
+        "STFT in numpy, no libdf. "
         "ONNX from OpenVoiceOS-Model-Exports/dpdfnet. (Apache-2.0)"
     ),
     input_sample_rate=48000,

@@ -69,14 +69,12 @@ def _tone(rate: int, seconds: float = 1.0) -> np.ndarray:
     return (0.3 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
 
 
-@pytest.mark.xfail(strict=True, reason="dpdfnet defect")
 def test_identity_graph_returns_the_whole_clip(graphs):
     x = _tone(16000)
     out, _ = load_denoise("dpdfnet", model="dpdfnet2").denoise(x, 16000)
     np.testing.assert_allclose(out, x, atol=1e-3)
 
 
-@pytest.mark.xfail(strict=True, reason="dpdfnet defect")
 def test_clip_shorter_than_one_window_is_not_zeroed(graphs):
     x = _tone(16000, 0.01)
     out, _ = load_denoise("dpdfnet", model="dpdfnet2").denoise(x, 16000)
@@ -84,7 +82,7 @@ def test_clip_shorter_than_one_window_is_not_zeroed(graphs):
 
 
 @pytest.mark.parametrize("in_rate,out_rate", [
-    pytest.param(6000, 8000, marks=pytest.mark.xfail(strict=True)), pytest.param(8000, 8000, marks=pytest.mark.xfail(strict=True)), pytest.param(11025, 16000, marks=pytest.mark.xfail(strict=True)), pytest.param(16000, 16000, marks=pytest.mark.xfail(strict=True)),
+    (6000, 8000), (8000, 8000), (11025, 16000), (16000, 16000),
     (22050, 48000), (44100, 48000), (48000, 48000), (96000, 48000),
 ])
 def test_variant_follows_the_input_rate(graphs, in_rate, out_rate):
@@ -93,14 +91,12 @@ def test_variant_follows_the_input_rate(graphs, in_rate, out_rate):
     assert out.size == out_rate
 
 
-@pytest.mark.xfail(strict=True, reason="dpdfnet defect")
 def test_empty_input_reports_the_rate_of_the_variant(graphs):
     out, rate = load_denoise().denoise(np.zeros(0, dtype=np.float32), 8000)
     assert (out.size, rate) == (0, 8000)
     assert graphs.loaded == []
 
 
-@pytest.mark.xfail(strict=True, reason="dpdfnet defect")
 def test_each_graph_loads_once_when_rates_alternate(graphs):
     dn = load_denoise()
     for in_rate in (8000, 16000, 8000, 16000, 8000):
@@ -109,7 +105,6 @@ def test_each_graph_loads_once_when_rates_alternate(graphs):
     assert graphs.loaded == ["dpdfnet2_8khz.onnx", "dpdfnet2.onnx"]
 
 
-@pytest.mark.xfail(strict=True, reason="dpdfnet defect")
 def test_call_at_another_rate_does_not_change_a_running_call(graphs):
     dn = load_denoise()
     other = []
@@ -131,14 +126,12 @@ def test_call_at_another_rate_does_not_change_a_running_call(graphs):
     np.testing.assert_allclose(other[1][0], _tone(16000), atol=1e-3)
 
 
-@pytest.mark.xfail(strict=True, reason="dpdfnet defect")
 def test_denoise_file_writes_the_rate_of_the_variant(graphs, tmp_path):
     sf.write(tmp_path / "in.wav", _tone(8000), 8000)
     load_denoise().denoise_file(str(tmp_path / "in.wav"), str(tmp_path / "out.wav"))
     assert sf.info(str(tmp_path / "out.wav")).samplerate == 8000
 
 
-@pytest.mark.xfail(strict=True, reason="dpdfnet defect")
 def test_cli_reports_the_rate_it_wrote(graphs, tmp_path, capsys):
     from audiosronnx.cli import main
 
