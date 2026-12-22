@@ -58,7 +58,9 @@ and `config.json`. `load_denoise("voiceisolator", model_dir=...)` loads a local 
 PyTorch streaming step on 14 s of audio, past the point where its 10 s rings wrap.
 
 The `inworld` graph is a third-party export of `inworld/voice-isolator`. This check runs the
-upstream package and the engine on the same recordings, and fails when they differ. It needs
+upstream package and the engine on the same recordings, and fails when they differ. A recording below 48 kHz has an empty high band, where the network
+reads rounding noise. For such a recording, the script measures how far upstream moves when
+its input moves by a rounding, and uses that as the limit. The check needs
 `inworld-voice-isolation` and several gigabytes of memory:
 
 ```bash
