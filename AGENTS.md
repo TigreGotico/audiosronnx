@@ -32,7 +32,7 @@ uv venv && uv pip install -e ".[test]"
 .venv/bin/python -m pytest -q test/
 ```
 
-The default suite skips the `benchmark` marker. `pytest -m benchmark` downloads weights and gold audio, so run it only when CI cannot answer the question.
+The default suite downloads weights for the end-to-end engine tests. An engine test skips only when the Hub cannot be reached; every other load error fails it. Under `CI`, the CallEnhancer tests use the int8 feature extractor. The default suite skips the `benchmark` marker. `pytest -m benchmark` downloads weights and gold audio, so run it only when CI cannot answer the question.
 
 ## Rules
 

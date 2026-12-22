@@ -1,18 +1,16 @@
 """End-to-end CallEnhancer restoration + adversarial inputs.
 
-The inference tests are skipped when the ONNX weights are unavailable (no network /
-pre-publish). CallEnhancer shares Sidon's numpy SeamlessM4T front-end, which is covered
-in ``test_e2e_sidon.py``; here the weight-free tests exercise the adapter's own segment
+CallEnhancer shares Sidon's numpy SeamlessM4T front-end, which is covered in
+``test_e2e_sidon.py``; here the weight-free tests exercise the adapter's own segment
 bounds / chunking logic without any ONNX session.
 
-CallEnhancer's default fp32 feature extractor is ~2.3 GB and runs at well under realtime
-on CPU, so the weight-backed tests are skipped under CI — downloading and running them on
-four Python versions times the job out. They run locally, where the weights cache. The
-weight-free tests below still run everywhere.
+Under CI the weight-backed tests load the int8 feature extractor (~580 MB). Elsewhere they
+load the default fp32 one (~2.3 GB).
 """
 from __future__ import annotations
 
 import os
+from functools import partial
 
 import numpy as np
 import pytest
@@ -22,9 +20,9 @@ from audiosronnx.engines.callenhancer import CallEnhancerAdapter
 
 @pytest.fixture
 def load_engine(load_engine):
-    """Shadow the shared fixture to skip the heavy weight-backed tests under CI."""
+    """Shadow the shared fixture to load the int8 feature extractor under CI."""
     if os.environ.get("CI"):
-        pytest.skip("callenhancer weights (~3 GB fp32) are too heavy to run in CI")
+        return partial(load_engine, precision="int8")
     return load_engine
 
 
@@ -70,7 +68,7 @@ def test_invalid_precision_rejected():
 
 
 # --------------------------------------------------------------------------- #
-# Inference (weights) — skipped if unavailable.
+# Inference (weights) — skipped when the Hub cannot be reached.
 # --------------------------------------------------------------------------- #
 def test_callenhancer_restores_to_48k(load_engine, speech16k_path):
     model = load_engine("callenhancer")

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from huggingface_hub.errors import LocalEntryNotFoundError
 
 from audiosronnx.engines.frcrn import _SR, _audio_norm, _pad_for_decode
 
@@ -71,7 +72,7 @@ def _denoiser(**kw):
         eng = load_denoise("frcrn", **kw)
         eng._ensure_models()
         return eng
-    except Exception as exc:
+    except LocalEntryNotFoundError as exc:
         pytest.skip(f"frcrn weights unavailable: {exc}")
 
 

@@ -50,7 +50,6 @@ def test_resolve_missing_raises():
         resolve("nonexistent-model.onnx")
 
 
-@pytest.mark.xfail(strict=True, reason="reported as a file that the repository does not hold")
 def test_metadenoiser_keeps_the_network_error(monkeypatch):
     def offline(*args, **kwargs):
         raise LocalEntryNotFoundError("offline")

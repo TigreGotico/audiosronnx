@@ -42,7 +42,6 @@ def _outcome(monkeypatch, loader, args, exc):
     return caught.type
 
 
-@pytest.mark.xfail(strict=True, reason="a skip hides every load error")
 def test_non_network_error_fails(monkeypatch):
     assert _outcome(monkeypatch, load_engine_or_skip, ("novasr",), ValueError("bad")) is ValueError
 
@@ -52,7 +51,6 @@ def test_network_error_skips(monkeypatch):
     assert _outcome(monkeypatch, load_engine_or_skip, ("novasr",), exc) is pytest.skip.Exception
 
 
-@pytest.mark.xfail(strict=True, reason="a skip hides every load error")
 @pytest.mark.parametrize("module, name, args", ENGINE_LOADERS)
 def test_engine_loader_fails_on_non_network_error(monkeypatch, module, name, args):
     loader = getattr(importlib.import_module(f"test.{module}"), name)

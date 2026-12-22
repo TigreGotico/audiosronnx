@@ -10,9 +10,6 @@ from audiosronnx import ENGINE_REGISTRY
 SPEED = re.compile(r"real[- ]?time|\bRTF\b|\bfast|\bslow|\bquick|speed|\d\s*[x×]", re.IGNORECASE)
 
 
-@pytest.mark.parametrize("name", [
-    pytest.param(n, marks=pytest.mark.xfail(strict=True, reason="states a speed")) if n == "novasr" else n
-    for n in sorted(ENGINE_REGISTRY)
-])
+@pytest.mark.parametrize("name", sorted(ENGINE_REGISTRY))
 def test_description_states_no_speed(name):
     assert not SPEED.search(ENGINE_REGISTRY[name].description)

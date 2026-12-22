@@ -35,7 +35,7 @@ import os
 from typing import Dict, List, Optional
 
 import numpy as np
-from huggingface_hub.errors import EntryNotFoundError
+from huggingface_hub.errors import EntryNotFoundError, LocalEntryNotFoundError
 
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx.base import Denoiser, EngineEntry, register_engine
@@ -102,6 +102,8 @@ class MetaDenoiserAdapter(Denoiser):
             path = self._onnx_path or resolve(
                 _MODELS[self._model], hf_repo=_HF_REPO, revision=self._revision,
                 cache_dir=self._cache_dir)
+        except LocalEntryNotFoundError:
+            raise  # the Hub cannot be reached: the file may well exist
         except EntryNotFoundError as exc:
             raise FileNotFoundError(
                 f"{_MODELS[self._model]} is not in {_HF_REPO} at revision "

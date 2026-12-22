@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from huggingface_hub.errors import LocalEntryNotFoundError
 
 from audiosronnx.engines.gtcrn import _N_FFT, _SR, _sqrt_hann
 
@@ -46,7 +47,7 @@ def _denoiser(**kw):
         eng = load_denoise("gtcrn", **kw)
         eng._ensure_models()
         return eng
-    except Exception as exc:
+    except LocalEntryNotFoundError as exc:
         pytest.skip(f"gtcrn weights unavailable: {exc}")
 
 

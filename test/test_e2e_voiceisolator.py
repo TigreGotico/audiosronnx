@@ -11,6 +11,7 @@ import os
 
 import numpy as np
 import pytest
+from huggingface_hub.errors import LocalEntryNotFoundError
 
 from audiosronnx.engines.voiceisolator import (
     _MODELS,
@@ -196,7 +197,7 @@ def _isolator(**kw):
         eng = load_denoise("voiceisolator", **kw)
         eng._ensure_models()
         return eng
-    except Exception as exc:
+    except LocalEntryNotFoundError as exc:
         pytest.skip(f"voiceisolator weights unavailable: {exc}")
 
 
@@ -210,7 +211,7 @@ def voices():
     try:
         path = resolve("voice_isolator/resources/voicebot_decoy.npy",
                        hf_repo=_UPSTREAM, revision=_UPSTREAM_REVISION)
-    except Exception as exc:
+    except LocalEntryNotFoundError as exc:
         pytest.skip(f"target voice unavailable: {exc}")
     interferer, _ = sf.read(
         os.path.join(os.path.dirname(__file__), "resources", "speech16k.wav"), dtype="float32")
@@ -312,7 +313,7 @@ def upstream_runtime():
 
     try:
         path = resolve("voice_isolator/onnx_stream.py", hf_repo=_UPSTREAM, revision=_UPSTREAM_REVISION)
-    except Exception as exc:
+    except LocalEntryNotFoundError as exc:
         pytest.skip(f"upstream runtime unavailable: {exc}")
     spec = importlib.util.spec_from_file_location("voice_isolator_onnx_stream", path)
     mod = importlib.util.module_from_spec(spec)
