@@ -155,8 +155,8 @@ count, from 1 to 8. The 9.5 kHz limit is 8 kHz plus the slope of a resampler.
 - Noise with energy above 200 Hz that is 10 dB or more louder than the speech can set the
   peak. Examples are wind, an engine, and hum with harmonics. Full-band speech can then go to
   `dpdfnet2` and lose its high band. Name `model="dpdfnet2_48khz"` for such recordings.
-- On very quiet whispered speech, either graph can remove the voice. Compare `dpdfnet2` and
-  `dpdfnet2_48khz` on your recording.
+- On very quiet whispered speech, either graph can remove the voice, and `dpdfnet2` often
+  removes more. Compare `dpdfnet2` and `dpdfnet2_48khz` on your recording.
 - An Opus file made from 16 kHz speech often goes to `dpdfnet2_48khz` too, because the codec
   adds a weak high band. The loss of level is then small (0.1 to 0.2 dB).
 - `dpdfnet2` removes everything above 8 kHz. High-band content more than 66 dB below the peak
