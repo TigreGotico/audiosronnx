@@ -158,6 +158,47 @@ def test_measured_bandwidth_of_hum_alone_is_not_zero(seconds):
     assert 200 <= measured_bandwidth(hum.astype(np.float32), 16000) <= 8000
 
 
+def _single_pass_bandwidth(x, rate):
+    """The definition of the estimate, over one spectrogram of the whole clip."""
+    from scipy import signal
+
+    frame = min(len(x), int(0.032 * rate))
+    freqs, _, power = signal.spectrogram(x, rate, window="hann", nperseg=frame, noverlap=frame // 2)
+    k = min(8, max(1, power.shape[1] // 20))
+    level = np.sort(power, axis=1)[:, -k] * (freqs >= 200)
+    return freqs[level > level.max() * 1e-6][-1]
+
+
+@pytest.mark.parametrize("rate", [16000, 44100])
+@pytest.mark.parametrize("blocks", [1, 2])
+@pytest.mark.parametrize("extra", [-1, 0, 1, "one frame"])
+def test_measured_bandwidth_in_blocks_equals_a_single_pass(rate, blocks, extra):
+    """A wide-band burst across a block border fills 8 frames, so one lost frame shows."""
+    from audiosronnx._bandwidth import _BLOCK_FRAMES, measured_bandwidth
+
+    frame = int(0.032 * rate)
+    hop = frame - frame // 2
+    border = blocks * _BLOCK_FRAMES * hop
+    x = _band_limited_noise(rate, (border + 20 * hop) / rate, 2000)
+    burst = slice(border - 3 * hop, border + 4 * hop)
+    wide = _band_limited_noise(rate, 7 * hop / rate, 6000)
+    x[burst] = np.resize(wide, 7 * hop)
+    for clip in (x, x[:border + frame // 2 + (hop if extra == "one frame" else extra)]):
+        assert measured_bandwidth(clip, rate) == _single_pass_bandwidth(clip, rate)
+
+
+def test_measured_bandwidth_counts_a_voice_peak_above_200_hz():
+    """A 250 Hz peak hides a band 80 dB below it, although that is 40 dB below the rest."""
+    from audiosronnx._bandwidth import measured_bandwidth
+
+    x = _band_limited_noise(16000, 3, 3000) + 0.01 * _band_limited_noise(16000, 3, 8000)
+    # spectral levels: the Hann window has a noise bandwidth of 1.5 bins of 31.25 Hz
+    density = x.std() ** 2 / 3000
+    tone = np.sqrt(2 * density * 1.5 * 31.25 * 1e4)
+    x = 0.001 * (x + tone * np.sin(2 * np.pi * 250 * np.arange(len(x)) / 16000))
+    assert 2900 <= measured_bandwidth(x.astype(np.float32), 16000) <= 3300
+
+
 def test_measured_bandwidth_of_a_long_clip_uses_every_part():
     """The 0.3 s of full-band sound at the end of 60 s sets the edge."""
     from audiosronnx._bandwidth import measured_bandwidth

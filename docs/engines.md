@@ -95,8 +95,8 @@ The two engines resample the input to 16 kHz. They drop all content above 8 kHz,
 
 `lavasr` keeps the 16 kHz signal below the cutoff and takes the enhancer output above it.
 The cutoff is the highest frequency within 60 dB of the spectral peak of the clip.
-Frequencies below 200 Hz do not set the peak, so rumble and hum do not lower the cutoff. It is
-never more than 8 kHz or half of the input rate. A 48 kHz file whose speech stops at
+Frequencies below 200 Hz do not set the peak, so rumble and hum below 200 Hz do not lower
+the cutoff. It is never more than 8 kHz or half of the input rate. A 48 kHz file whose speech stops at
 7.5 kHz gets a cutoff near 7.5 kHz. The level of a frequency is that of its k-th loudest
 32 ms frame. k is 5 % of the frame count, from 1 to 8.
 
@@ -108,6 +108,9 @@ the peak.
 - A click in a clip shorter than about 1.5 s can raise the cutoff, up to the maximum.
 - Sound shorter than 8 frames (about 0.15 s) does not set the edge of a long clip.
 - A gap stays empty if the cutoff is above the true band edge of the input.
+- Noise with energy above 200 Hz that is much louder than the speech can lower the cutoff.
+  Examples are wind, an engine, and hum with harmonics. Synthesis then replaces real speech.
+  Set `cutoff_hz=8000` to keep the full input band.
 - If you know the band edge, set `cutoff_hz`.
 
 The crossfade at the cutoff is 1024 FFT bins of the whole clip. That is about 340 Hz for a

@@ -144,13 +144,19 @@ clip. The output rate depends only on the input rate.
 48 kHz file. On clean 8 kHz speech it can remove 46 dB, which leaves near-silence.
 
 A clip has content above 9.5 kHz when a frequency there is within 66 dB of the spectral
-peak. Frequencies below 200 Hz do not set the peak, so rumble and hum do not hide the speech.
+peak. Frequencies below 200 Hz do not set the peak, so rumble and hum below 200 Hz do not hide
+the speech.
 The level of a frequency is that of its k-th loudest 32 ms frame. k is 5 % of the frame
 count, from 1 to 8. The 9.5 kHz limit is 8 kHz plus the slope of a resampler.
 
 - Full-band noise, rounding noise on very quiet speech, or the residue of linear
   interpolation counts as content. Silence also does. The clip then goes to
   `dpdfnet2_48khz`. If speech without a high band loses level there, name `dpdfnet2`.
+- Noise with energy above 200 Hz that is 10 dB or more louder than the speech can set the
+  peak. Examples are wind, an engine, and hum with harmonics. Full-band speech can then go to
+  `dpdfnet2` and lose its high band. Name `model="dpdfnet2_48khz"` for such recordings.
+- On very quiet whispered speech, either graph can remove the voice. Compare `dpdfnet2` and
+  `dpdfnet2_48khz` on your recording.
 - An Opus file made from 16 kHz speech often goes to `dpdfnet2_48khz` too, because the codec
   adds a weak high band. The loss of level is then small (0.1 to 0.2 dB).
 - `dpdfnet2` removes everything above 8 kHz. High-band content more than 66 dB below the peak
