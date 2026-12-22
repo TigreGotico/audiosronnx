@@ -1,6 +1,8 @@
 """Engine registry behaviour (no weights required)."""
 from __future__ import annotations
 
+import inspect
+
 import numpy as np
 import pytest
 
@@ -10,6 +12,7 @@ from audiosronnx import (
     SRModel,
     available_models,
     get_engine,
+    load_denoise,
     register_engine,
 )
 
@@ -75,3 +78,11 @@ def test_load_sr_refuses_denoise_and_enhance_engines(engine):
 
     with pytest.raises(ValueError, match=rf"'{engine}' is a '(denoise|enhance)' engine; use load_denoise\(\)"):
         load_sr(engine)
+
+
+def test_docstring_default_matches_signature():
+    default = inspect.signature(load_denoise).parameters["engine"].default
+    summary, example = load_denoise.__doc__.split("Returns:")
+    assert f'``"{default}"`` (default)' in summary
+    assert f'load_denoise("{default}")' in example
+    assert not [e.alias for e in ENGINE_REGISTRY.values() if "52 KB" in e.description]
