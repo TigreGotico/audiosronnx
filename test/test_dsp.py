@@ -142,7 +142,6 @@ def test_measured_bandwidth_follows_short_speech_over_hum(seconds, speech_second
     assert 3900 <= measured_bandwidth(x.astype(np.float32), 16000) <= 4300
 
 
-@pytest.mark.xfail(strict=True, reason="rumble sets the spectral peak")
 def test_lavasr_keeps_the_input_band_under_loud_rumble():
     """The enhancer must not replace real 3-8 kHz speech when rumble is 20 dB louder."""
     x = _band_limited_noise(16000, 3, 3000) + 0.01 * _band_limited_noise(16000, 3, 8000)

@@ -95,6 +95,7 @@ class DPDFNetAdapter(Denoiser):
         content above 9.5 kHz runs through the 16 kHz variant, and the result is
         resampled to 48 kHz, so the output rate depends only on the input rate.
         The two graphs differ in sound: name a model if you denoise in chunks.
+        Each call starts the model state again, so chunks lose speech while it settles.
         ``sample_rate`` then reports the rate of the last call (48000 before the
         first one). Threads that share one engine must use the rate that
         :meth:`denoise` returns.

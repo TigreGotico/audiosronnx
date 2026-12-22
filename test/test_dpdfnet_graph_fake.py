@@ -141,7 +141,6 @@ def test_limits_of_the_choice(graphs, x, graph):
     assert graphs.loaded == [graph]
 
 
-@pytest.mark.xfail(strict=True, reason="rumble sets the spectral peak")
 def test_loud_rumble_does_not_hide_the_high_band(graphs):
     x = _band(4000, 48000, level_above_db=-50)
     rumble = _band(120, 48000)
