@@ -403,15 +403,16 @@ A clip of 8 s or less is a single pass. A longer clip runs in 8 s windows with 2
 crossfades, and the last window ends at the end of the clip, as upstream does. The STFT and
 the windows run in numpy.
 
-**Cost.** The engine is many times slower than realtime on a CPU: about 26 CPU seconds for
-each second of audio. A full window needs about 3 GB of memory. Use `dpdfnet` when noise is
+**Cost.** The engine is many times slower than realtime on a CPU. One 8 s window takes about
+210 CPU seconds, and a longer recording runs one window for every 6 s: about 35 CPU seconds
+for each second of audio. A full window needs about 3 GB of memory. Use `dpdfnet` when noise is
 the only problem.
 
 **Give it 48 kHz recordings.** The model is built for them. The engine resamples a recording
 at a lower rate, but the band above that recording stays empty, and the model can then remove
 clean speech. The upstream code does the same. On four clean clips of 3 s, `speech8k.wav`
-and one part of `two_voices.flac` stay almost unchanged. Another part of `two_voices.flac`
-loses 3 dB at 2-4 kHz and 7 dB at 4-7 kHz. `speech16k.wav` loses 9 dB and 14 dB there, and
+and `two_voices.flac` from 1 s to 4 s stay almost unchanged. `two_voices.flac` from 7 s to
+10 s loses 3 dB at 2-4 kHz and 7 dB at 4-7 kHz. `speech16k.wav` loses 9 dB and 14 dB there, and
 its correlation with the input is only 0.54.
 
 The loss is not predictable from the rate. For a recording at 8 or 16 kHz, use `dpdfnet`
