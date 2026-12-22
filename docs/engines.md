@@ -191,7 +191,10 @@ sr = load_sr("callenhancer", chunk_seconds=60)   # window very long calls
 - `precision`: `"fp32"` (default) or `"int8"`. See [Precision](#precision).
 - `chunk_seconds`: `0` (default) runs one length-invariant pass. A positive value windows
   the audio with a 2 s crossfaded overlap, trading a little seam overhead for much lower
-  peak memory on long calls, since attention is O(T²).
+  peak memory on long calls, since attention is O(T²). The smallest positive value is
+  `4`. A smaller value raises `ValueError`. The compute is about
+  `chunk_seconds / (chunk_seconds - 2)` times that of one pass. That is 2 times at `4` and
+  1.03 times at `60`.
 
 The ONNX weights are **CC-BY-NC-4.0**: that covers the model, not audio restored with it.
 

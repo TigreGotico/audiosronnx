@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from huggingface_hub.errors import LocalEntryNotFoundError
 
 from audiosronnx.engines.flowhigh import (
     _N_FFT,
@@ -77,7 +78,7 @@ def _engine(**kw):
         eng = load_sr("flowhigh", **kw)
         eng._ensure_models()
         return eng
-    except Exception as exc:
+    except LocalEntryNotFoundError as exc:
         pytest.skip(f"flowhigh weights unavailable: {exc}")
 
 
