@@ -245,6 +245,7 @@ register_engine(EngineEntry(
     ),
     input_sample_rate=48000,
     output_sample_rate=48000,
+    rate_note="any rate -> 8, 16 or 48 kHz, from the input",
     license="Apache-2.0",
     extras="",
     kind="denoise",

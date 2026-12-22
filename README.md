@@ -25,7 +25,7 @@ print(wide.dtype, wide_rate, round(len(wide) / wide_rate, 2))
 ```
 
 ```text
-float32 48000 3.0
+float32 8000 3.0
 float32 48000 3.0
 ```
 

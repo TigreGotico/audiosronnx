@@ -52,6 +52,8 @@ class EngineEntry:
     #: (holistic restoration) or ``"separate"`` (one signal per speaker).
     #: ``load_sr`` / ``load_denoise`` / ``load_separate`` filter on this.
     kind: str = "sr"
+    #: replaces the two rates in ``audiosronnx list`` when they depend on the input
+    rate_note: str = ""
 
 
 ENGINE_REGISTRY: Dict[str, EngineEntry] = {}
@@ -163,8 +165,8 @@ class SRModel(abc.ABC):
 class Denoiser(abc.ABC):
     """Abstract base for per-engine denoise / enhance adapters.
 
-    Unlike :class:`SRModel`, a denoiser preserves the sample rate: it cleans the
-    signal rather than extending its band. Subclasses implement
+    Unlike :class:`SRModel`, a denoiser does not extend the band: it cleans the
+    signal. Subclasses implement
     :meth:`_denoise_array` — the pure numeric core that maps a mono float32 array
     (already resampled to the model's native rate) to a cleaned array at that same
     rate. The public :meth:`denoise` returns ``(out, rate)`` where ``rate`` is the

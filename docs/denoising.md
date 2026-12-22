@@ -7,8 +7,9 @@ verify: python3 -c "import re,audiosronnx as a;t=open('docs/denoising.md').read(
 see: docs/index.md
 -->
 
-A denoiser removes background noise and **preserves the sample rate**. That makes it a
-different job from bandwidth extension, and it lives behind its own entry point:
+A denoiser removes background noise and **does not add a high band**. It returns audio at
+the rate of its model, which can differ from the input rate. That makes it a different job
+from bandwidth extension, and it lives behind its own entry point:
 
 ```python
 from audiosronnx import load_denoise
@@ -137,6 +138,10 @@ native rate of that variant.
 | 8 kHz or less | `dpdfnet2_8khz` | 8 kHz |
 | above 8 kHz, up to 16 kHz | `dpdfnet2` | 16 kHz |
 | above 16 kHz | `dpdfnet2_48khz` | 48 kHz |
+
+The choice uses the sample rate, not the content. Speech that has nothing above 8 kHz and
+arrives at a rate above 16 kHz goes to `dpdfnet2_48khz`, and loses about 5 dB of level. To
+prevent this, pass the audio at its original rate, or name `model="dpdfnet2"`.
 
 One engine keeps each graph that it loads, so calls at different rates do not load a graph
 again. Threads can share the engine. Use the rate that `denoise` returns. The
