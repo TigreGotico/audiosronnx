@@ -63,6 +63,9 @@ rate is resampled in. Check the returned rate rather than assuming it round-trip
 clean, rate = load_denoise("gtcrn").denoise("input_48k.wav")   # rate == 16000
 ```
 
+`dpdfnet` without `model=` chooses its variant for each call. See
+[denoising.md](denoising.md#dpdfnet).
+
 ## Separation
 
 ```python

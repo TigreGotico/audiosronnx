@@ -112,13 +112,13 @@ def test_lavasr_cutoff_hz_overrides_measured_bandwidth():
 @pytest.mark.parametrize("seconds,gain,click", [
     (3, 1.0, False), (3, 0.001, False), (0.1, 1.0, False), (3, 1.0, True),
 ])
-def test_lavasr_measured_cutoff_follows_bandwidth(seconds, gain, click):
-    from audiosronnx.engines.lavasr import _measured_cutoff
+def test_measured_bandwidth_follows_bandwidth(seconds, gain, click):
+    from audiosronnx._bandwidth import measured_bandwidth
 
     x = gain * _band_limited_noise(16000, seconds, 4000)
     if click:
         x[len(x) // 2] = 0.99
-    assert 3900 <= _measured_cutoff(x, 16000) <= 4300
+    assert 3900 <= measured_bandwidth(x, 16000) <= 4300
 
 
 @pytest.mark.parametrize("x", [
@@ -126,20 +126,86 @@ def test_lavasr_measured_cutoff_follows_bandwidth(seconds, gain, click):
     np.zeros(16000, dtype=np.float32),
     np.zeros(1, dtype=np.float32),
 ])
-def test_lavasr_measured_cutoff_of_full_band_or_silence_is_nyquist(x):
-    from audiosronnx.engines.lavasr import _measured_cutoff
+def test_measured_bandwidth_of_full_band_or_silence_is_nyquist(x):
+    from audiosronnx._bandwidth import measured_bandwidth
 
-    assert _measured_cutoff(x, 16000) == 8000
+    assert measured_bandwidth(x, 16000) == 8000
 
 
 @pytest.mark.parametrize("seconds,speech_seconds", [(40, 1.6), (120, 1.8)])
-def test_lavasr_measured_cutoff_follows_short_speech_over_hum(seconds, speech_seconds):
-    from audiosronnx.engines.lavasr import _measured_cutoff
+def test_measured_bandwidth_follows_short_speech_over_hum(seconds, speech_seconds):
+    from audiosronnx._bandwidth import measured_bandwidth
 
     x = 0.001 * np.sin(2 * np.pi * 50 * np.arange(seconds * 16000) / 16000)
     speech = _band_limited_noise(16000, speech_seconds, 4000)
     x[16000:16000 + len(speech)] += speech
-    assert 3900 <= _measured_cutoff(x.astype(np.float32), 16000) <= 4300
+    assert 3900 <= measured_bandwidth(x.astype(np.float32), 16000) <= 4300
+
+
+def test_lavasr_keeps_the_input_band_under_loud_rumble():
+    """The enhancer must not replace real 3-8 kHz speech when rumble is 20 dB louder."""
+    x = _band_limited_noise(16000, 3, 3000) + 0.01 * _band_limited_noise(16000, 3, 8000)
+    rumble = _band_limited_noise(16000, 3, 120)
+    x += 10 * x.std() / rumble.std() * rumble
+    assert _merged_probe_level(x, 16000, 5000) < 0.01
+
+
+@pytest.mark.parametrize("seconds", [0.001, 0.05, 3])
+def test_measured_bandwidth_of_hum_alone_is_not_zero(seconds):
+    from audiosronnx._bandwidth import measured_bandwidth
+
+    hum = 0.1 * np.sin(2 * np.pi * 50 * np.arange(int(seconds * 16000)) / 16000)
+    assert 200 <= measured_bandwidth(hum.astype(np.float32), 16000) <= 8000
+
+
+def _single_pass_bandwidth(x, rate):
+    """The definition of the estimate, over one spectrogram of the whole clip."""
+    from scipy import signal
+
+    frame = min(len(x), int(0.032 * rate))
+    freqs, _, power = signal.spectrogram(x, rate, window="hann", nperseg=frame, noverlap=frame // 2)
+    k = min(8, max(1, power.shape[1] // 20))
+    level = np.sort(power, axis=1)[:, -k] * (freqs >= 200)
+    return freqs[level > level.max() * 1e-6][-1]
+
+
+@pytest.mark.parametrize("rate", [16000, 44100])
+@pytest.mark.parametrize("blocks", [1, 2])
+@pytest.mark.parametrize("extra", [-1, 0, 1, "one frame"])
+def test_measured_bandwidth_in_blocks_equals_a_single_pass(rate, blocks, extra):
+    """A wide-band burst across a block border fills 8 frames, so one lost frame shows."""
+    from audiosronnx._bandwidth import _BLOCK_FRAMES, measured_bandwidth
+
+    frame = int(0.032 * rate)
+    hop = frame - frame // 2
+    border = blocks * _BLOCK_FRAMES * hop
+    x = _band_limited_noise(rate, (border + 20 * hop) / rate, 2000)
+    burst = slice(border - 3 * hop, border + 4 * hop)
+    wide = _band_limited_noise(rate, 7 * hop / rate, 6000)
+    x[burst] = np.resize(wide, 7 * hop)
+    for clip in (x, x[:border + frame // 2 + (hop if extra == "one frame" else extra)]):
+        assert measured_bandwidth(clip, rate) == _single_pass_bandwidth(clip, rate)
+
+
+def test_measured_bandwidth_counts_a_voice_peak_above_200_hz():
+    """A 250 Hz peak hides a band 80 dB below it, although that is 40 dB below the rest."""
+    from audiosronnx._bandwidth import measured_bandwidth
+
+    x = _band_limited_noise(16000, 3, 3000) + 0.01 * _band_limited_noise(16000, 3, 8000)
+    # spectral levels: the Hann window has a noise bandwidth of 1.5 bins of 31.25 Hz
+    density = x.std() ** 2 / 3000
+    tone = np.sqrt(2 * density * 1.5 * 31.25 * 1e4)
+    x = 0.001 * (x + tone * np.sin(2 * np.pi * 250 * np.arange(len(x)) / 16000))
+    assert 2900 <= measured_bandwidth(x.astype(np.float32), 16000) <= 3300
+
+
+def test_measured_bandwidth_of_a_long_clip_uses_every_part():
+    """The 0.3 s of full-band sound at the end of 60 s sets the edge."""
+    from audiosronnx._bandwidth import measured_bandwidth
+
+    x = _band_limited_noise(16000, 60, 2000)
+    x[-4800:] = _band_limited_noise(16000, 0.3, 6000)
+    assert 5900 <= measured_bandwidth(x, 16000) <= 6300
 
 
 def test_lavasr_enhancer_is_fed_48khz_audio():
@@ -168,3 +234,34 @@ def test_lavasr_enhancer_is_fed_48khz_audio():
     mel = mels[0][0]
     assert 93 <= mel.shape[1] <= 95  # one second at 48 kHz, hop 512
     assert int(np.argmax(mel[:, mel.shape[1] // 2])) == 60
+
+
+@pytest.mark.parametrize("denoise", [False, True])
+@pytest.mark.parametrize("size", [1, 2, 100, 400, 512])
+def test_lavasr_very_short_clip_has_the_right_length(size, denoise):
+    from types import SimpleNamespace
+
+    from audiosronnx.engines.lavasr import LavaSRAdapter
+
+    def session(name, run):
+        return SimpleNamespace(run=run, get_inputs=lambda: [SimpleNamespace(name=name)])
+
+    def head(_, feeds):
+        silent = np.zeros((1, 1025, feeds["x"].shape[2]), np.float32)
+        return [silent, silent]
+
+    model = LavaSRAdapter(denoise=denoise)
+    model._backbone = session("x", lambda _, feeds: [feeds["x"]])
+    model._head = session("x", head)
+    model._denoiser = session("x", lambda _, feeds: [feeds["x"]])
+    out, rate = model.upscale(np.full(size, 0.1, dtype=np.float32), 16000)
+    assert (out.size, rate) == (3 * size, 48000)
+    assert np.isfinite(out).all()
+
+
+def test_lavasr_stft_of_a_short_clip_is_that_of_the_zero_padded_clip():
+    from audiosronnx.engines.lavasr import _stft
+
+    x = np.random.default_rng(0).standard_normal(300).astype(np.float32)
+    padded = np.pad(x, (0, 212))
+    np.testing.assert_array_equal(_stft(x, 16000, 512, 256), _stft(padded, 16000, 512, 256))

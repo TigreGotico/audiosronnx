@@ -26,7 +26,7 @@ loaded as a denoiser by accident.
 
 | Engine | Rate | License | Notes |
 |--------|------|---------|-------|
-| [dpdfnet](#dpdfnet) (default) | 8 / 16 / 48 kHz, from the input | Apache-2.0 | streaming, 8 variants, no extra deps |
+| [dpdfnet](#dpdfnet) (default) | 8 / 16 / 48 kHz, from the input rate | Apache-2.0 | streaming, 8 variants, no extra deps |
 | [mossformer2](#mossformer2) | **48 kHz** | Apache-2.0 | fullband |
 | [frcrn](#frcrn) | 16 kHz | Apache-2.0 | complex mask, two stacked UNets |
 | [mpsenet](#mpsenet) | 16 kHz | MIT | parallel magnitude + phase |
@@ -130,20 +130,46 @@ enhancement stage is one **stateful** ONNX graph consuming a single STFT frame a
 so only a Vorbis-windowed STFT/ISTFT runs outside it, in numpy. It needs no `libdf` wheel,
 and is the only engine here with 8 kHz and 16 kHz variants alongside 48 kHz.
 
-Without `model=`, each call chooses a variant from the input rate. The output has the
-native rate of that variant.
+Without `model=`, each call chooses a variant from the input rate and the bandwidth of the
+clip. The output rate depends only on the input rate.
 
-| Input rate | Variant | Output rate |
-|------------|---------|-------------|
-| 8 kHz or less | `dpdfnet2_8khz` | 8 kHz |
-| above 8 kHz, up to 16 kHz | `dpdfnet2` | 16 kHz |
-| above 16 kHz | `dpdfnet2_48khz` | 48 kHz |
+| Input rate | Content above 9.5 kHz | Variant | Output rate |
+|------------|---------------------|---------|-------------|
+| 8 kHz or less | - | `dpdfnet2_8khz` | 8 kHz |
+| above 8 kHz, up to 16 kHz | - | `dpdfnet2` | 16 kHz |
+| above 16 kHz | no | `dpdfnet2`, resampled to 48 kHz | 48 kHz |
+| above 16 kHz | yes | `dpdfnet2_48khz` | 48 kHz |
 
-The choice uses the sample rate, not the content. Speech that was resampled to a rate above
-16 kHz goes to `dpdfnet2_48khz`, which removes part of it. Speech recorded at 16 kHz loses
-about 5 dB of level. Speech recorded at 8 kHz, such as a telephone call, loses about 46 dB
-and is almost silent. To prevent this, pass the audio at its original rate, or name
-`model="dpdfnet2"`.
+`dpdfnet2_48khz` can remove speech that has no high band, such as a telephone call in a
+48 kHz file. On clean 8 kHz speech it can remove 46 dB, which leaves near-silence.
+
+A clip has content above 9.5 kHz when a frequency there is within 66 dB of the spectral
+peak. Frequencies below 200 Hz do not set the peak, so rumble and hum below 200 Hz do not hide
+the speech.
+The level of a frequency is that of its k-th loudest 32 ms frame. k is 5 % of the frame
+count, from 1 to 8. The 9.5 kHz limit is 8 kHz plus the slope of a resampler.
+
+- Full-band noise, rounding noise on very quiet speech, or the residue of linear
+  interpolation counts as content. Silence also does. The clip then goes to
+  `dpdfnet2_48khz`. If speech without a high band loses level there, name `dpdfnet2`.
+- Noise with energy above 200 Hz that is 10 dB or more louder than the speech can set the
+  peak. Examples are wind, an engine, and hum with harmonics. Full-band speech can then go to
+  `dpdfnet2` and lose its high band. Name `model="dpdfnet2_48khz"` for such recordings.
+- On very quiet whispered speech, either graph can remove the voice, and `dpdfnet2` often
+  removes more. Compare `dpdfnet2` and `dpdfnet2_48khz` on your recording.
+- An Opus file made from 16 kHz speech often goes to `dpdfnet2_48khz` too, because the codec
+  adds a weak high band. The loss of level is then small (0.1 to 0.2 dB).
+- `dpdfnet2` removes everything above 8 kHz. High-band content more than 66 dB below the peak
+  is lost, and so is content between 8 and 9.5 kHz when there is none above it.
+- The choice is for the whole clip. A clip that has both narrowband and full-band speech goes
+  to `dpdfnet2_48khz`.
+
+Do not cut a stream into independent calls. Each call starts the model state again, and the
+model removes speech while it settles. On clean 8 kHz speech in a 48 kHz file, `dpdfnet2`
+loses 13 dB with 0.5 s chunks and 1 dB with the whole clip. If you must use chunks, make them
+long and name a model. Without `model=`, each call chooses again, so the variant can change
+between two chunks, for example in a pause. The rate and the length stay correct, but the
+sound can change at the join.
 
 One engine keeps each graph that it loads, so calls at different rates do not load a graph
 again. Threads can share the engine. Use the rate that `denoise` returns. The

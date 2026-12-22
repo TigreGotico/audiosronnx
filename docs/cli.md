@@ -46,7 +46,8 @@ An option or a `--model` value that the engine does not take is a usage error, w
 code 2.
 
 Output lands at the engine's native rate, which is not necessarily the input rate. Without
-`--model`, `dpdfnet` chooses its variant from the input rate. See [api.md](api.md). `probe`
+`--model`, `dpdfnet` takes its output rate from the input rate, and its variant from the
+input rate and the bandwidth of the clip. See [denoising.md](denoising.md#dpdfnet). `probe`
 the result if it matters.
 
 ## Denoise, then upscale
