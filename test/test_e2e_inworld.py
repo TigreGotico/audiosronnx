@@ -6,9 +6,13 @@ package, with upstream's tolerance of 1e-4.
 """
 from __future__ import annotations
 
+from urllib.error import HTTPError, URLError
+
 import numpy as np
 import pytest
+from huggingface_hub.errors import LocalEntryNotFoundError
 
+import audiosronnx.resolver
 from audiosronnx.engines.inworld import _HOP, _N_FFT, _SR, _WINDOW, InworldAdapter, _windows
 
 _FIXTURES = ("https://raw.githubusercontent.com/inworld-ai/voice-isolator/"
@@ -98,9 +102,16 @@ def test_last_window_is_full_and_fades_in_where_the_previous_one_fades_out():
     (s0, w0), (s1, w1) = _windows(11 * _SR)
     assert (s0, s1) == (0, 3 * _SR)
     assert w0[6 * _SR - 1] == 1.0 and w0[-1] == 0.0
+    # half way through the 2 s crossfade
+    assert w0[7 * _SR] == pytest.approx(0.5, abs=1e-4)
+    assert w1[4 * _SR] == pytest.approx(0.5, abs=1e-4)
     # 6 s of the clip is 3 s into the last window: silent before, full from 8 s of the clip
     assert not w1[:3 * _SR + 1].any()
     assert (w1[5 * _SR - 1:] == 1.0).all()
+
+
+def test_windows_advance_by_six_seconds():
+    assert [start / _SR for start, _ in _windows(21 * _SR)] == [0, 6, 12, 13]
 
 
 @pytest.mark.parametrize("n", [_WINDOW + 1, 11 * _SR, 14 * _SR, 14 * _SR + 1, 27 * _SR + 77])
@@ -124,18 +135,77 @@ def test_resamples_to_48k():
     assert rate == _SR and out.size == _SR
 
 
+def test_resamples_with_the_upstream_preset():
+    """A unit impulse at 16 kHz reaches the graph as torchaudio's kaiser_best kernel.
+
+    The values are from torchaudio 2.11.1, for x[128] = 1 in 256 zeros:
+    resample(x, 16000, 48000, resampling_method="sinc_interp_kaiser",
+    lowpass_filter_width=64, rolloff=0.9475937167399596, beta=14.769656459379492).
+    """
+    at = [384, 385, 386, 388, 391, 415, 416, 448, 500, 570]
+    expected = [0.9475937, 0.799419, 0.4368552, -0.1753056, 0.0832559,
+                -0.0158459, 0.00828, 0.0045044, 0.0005763, 0.0000008]
+    x = np.zeros(256, dtype=np.float32)
+    x[128] = 1.0
+    out, _ = _fake(0.0).denoise(x, 16000)          # no correction: the resampled input
+    np.testing.assert_allclose(out[at], expected, atol=2e-6)
+
+
+def test_session_runs_without_the_memory_arena(monkeypatch, tmp_path):
+    """With the arena, a clip of two windows takes gigabytes more."""
+    import onnxruntime as ort
+
+    seen = {}
+    monkeypatch.setattr(ort, "InferenceSession", lambda path, **kw: seen.update(kw))
+    graph = tmp_path / "graph.onnx"
+    graph.touch()
+    InworldAdapter(onnx_path=str(graph))._ensure_models()
+    assert seen["sess_options"].enable_cpu_mem_arena is False
+
+
+def _golden(name):
+    """The input path and the expected render of an upstream fixture; skips offline."""
+    try:
+        return [audiosronnx.resolver.resolve(f"{_FIXTURES}{name}/{f}")
+                for f in ("input.wav", "expected.npy")]
+    except HTTPError:                              # GitHub answered: the file is wrong
+        raise
+    except (URLError, ConnectionError, TimeoutError) as exc:
+        pytest.skip(f"GitHub cannot be reached: {exc}")
+
+
+@pytest.mark.parametrize("error, outcome", [
+    (HTTPError("url", 404, "Not Found", {}, None), HTTPError),
+    (URLError("offline"), pytest.skip.Exception),
+    (ConnectionResetError("reset"), pytest.skip.Exception),
+], ids=["not-found", "offline", "reset"])
+def test_golden_loader_skips_only_on_a_network_error(monkeypatch, error, outcome):
+    def resolve(ref):
+        raise error
+
+    monkeypatch.setattr(audiosronnx.resolver, "resolve", resolve)
+    with pytest.raises(BaseException) as caught:
+        _golden("offline_3s")
+    assert caught.type is outcome
+
+
 # --------------------------------------------------------------------------- #
 # Inference (weights) — skipped if unavailable.
 # --------------------------------------------------------------------------- #
-@pytest.fixture(scope="module")
-def isolator():
+def _isolator():
     from audiosronnx import load_denoise
 
-    eng = load_denoise("inworld")
     try:
+        eng = load_denoise("inworld")
         eng._ensure_models()
-    except Exception as exc:
+        return eng
+    except LocalEntryNotFoundError as exc:
         pytest.skip(f"inworld weights unavailable: {exc}")
+
+
+@pytest.fixture(scope="module")
+def isolator():
+    eng = _isolator()
     yield eng
     eng._sess = None                       # the session holds gigabytes: free it here
 
@@ -145,12 +215,7 @@ def test_matches_the_upstream_golden_render(isolator, name):
     """3 s is a single pass; 11 s is two windows with a crossfade."""
     import soundfile as sf
 
-    from audiosronnx.resolver import resolve
-
-    try:
-        wav, npy = (resolve(f"{_FIXTURES}{name}/{f}") for f in ("input.wav", "expected.npy"))
-    except Exception as exc:
-        pytest.skip(f"upstream fixtures unavailable: {exc}")
+    wav, npy = _golden(name)
     x, sr = sf.read(wav, dtype="float32")
     expected = np.load(npy, allow_pickle=False)
     out, rate = isolator.denoise(x, sr)

@@ -11,6 +11,9 @@ One graph, with the STFT outside it, in numpy::
     spectrum[1, 1025, T, 2]  ->  correction[1, 1025, T, 2]      (real, imag)
     voice = audio + istft(correction)
 
+Give it recordings made at 48 kHz: on resampled 8 or 16 kHz audio the model can remove clean
+speech, as upstream does.
+
 Windows
 -------
 A clip of 8 s or less is a single pass. A longer clip runs in 8 s windows with 2 s linear

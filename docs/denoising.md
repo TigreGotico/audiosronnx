@@ -100,7 +100,7 @@ If you only read one line: **use `dpdfnet`**. It needs no optional dependencies,
 | to reproduce published results | **frcrn**, **cmgan**, **mpsenet (`vb`)** | these are the checkpoints those numbers came from |
 | a recording damaged several ways at once | **voicefixer** | restores noise, reverb, clipping and band loss together |
 | to keep one speaker that you choose, or to stream | **voiceisolator** | target-speaker extraction, enrolled live or from a clip |
-| to keep the main speaker of a 48 kHz recording | **inworld** | fullband, removes noise, music and background voices; no enrollment |
+| to keep the main speaker of a 48 kHz recording | **inworld** | for recordings made at 48 kHz; removes noise, music and background voices; no enrollment |
 | noise + reverb, SSL-model quality, size no object | **unipase** | generative WavLM enhancement; 16 kHz |
 
 Engines are kept even when something else beats them, so a result can be reproduced or an
@@ -403,8 +403,25 @@ A clip of 8 s or less is a single pass. A longer clip runs in 8 s windows with 2
 crossfades, and the last window ends at the end of the clip, as upstream does. The STFT and
 the windows run in numpy.
 
-The graph needs several gigabytes of memory for a full window and is slow on a CPU. Use
-`dpdfnet` when noise is the only problem.
+**Cost.** The engine is many times slower than realtime on a CPU: about 26 CPU seconds for
+each second of audio. A full window needs about 3 GB of memory. Use `dpdfnet` when noise is
+the only problem.
+
+**Give it 48 kHz recordings.** The model is built for them. The engine resamples a recording
+at a lower rate, but the band above that recording stays empty, and the model can then remove
+clean speech. The upstream code does the same. On four clean clips of 3 s, compared with the
+resampled input:
+
+| Clip | Correlation | Change at 2-4 kHz | Change at 4-7 kHz |
+|---|---|---|---|
+| `speech8k.wav`, 8 kHz | 0.996 | -0.3 dB | no signal |
+| `two_voices.flac` from 1 s, 16 kHz | 1.000 | 0.0 dB | 0.0 dB |
+| `two_voices.flac` from 7 s, 16 kHz | 0.910 | -3.2 dB | -6.9 dB |
+| `speech16k.wav`, 16 kHz | 0.542 | -9.0 dB | -14.5 dB |
+
+The loss is not predictable from the rate. For a recording at 8 or 16 kHz, use `dpdfnet`
+against noise: on the same clips its correlation is 0.998 or more. Use `voiceisolator`
+against other voices.
 
 The graph is a third-party export of the upstream weights and downloads from
 `Younicorn/voice-isolator-ONNX`. `conversion/check_inworld.py` compares the engine with the

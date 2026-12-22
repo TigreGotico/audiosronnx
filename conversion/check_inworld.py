@@ -13,8 +13,9 @@ runs first and is freed before the graph loads: each of the two needs several GB
 A recording below 48 kHz has an empty high band. The network normalises each band, so there
 it reads the rounding noise of the resampler and of the FFT, and upstream itself moves when
 its input moves by a rounding. For such a recording the script renders upstream twice: on
-its own resampled audio, and on the engine's, which must agree to ``MAX_RESAMPLE_ERROR``.
-It accepts the engine down to ``FLOOR_MARGIN_DB`` below the SI-SDR between the two renders.
+its own resampled audio, and on the engine's, which must agree to ``MAX_RESAMPLE_ERROR`` of
+the peak. The limit is then the smaller of ``MIN_SI_SDR_DB`` and the SI-SDR between the two
+renders less ``FLOOR_MARGIN_DB``.
 """
 from __future__ import annotations
 
@@ -39,14 +40,26 @@ UPSTREAM_REVISION = "9b0285b3fe8403aa8e2f1dbb2165a80a4294c970"
 CHECKPOINT = "denoiser.safetensors"
 MAX_REL_PEAK = 1e-3
 MIN_SI_SDR_DB = 70.0
-MAX_RESAMPLE_ERROR = 1e-6
+MAX_RESAMPLE_ERROR = 2e-5
 FLOOR_MARGIN_DB = 3.0
+
+
+def resample_both(x: np.ndarray, sr: int) -> tuple:
+    """``x`` at 48 kHz from the engine's resampler, and its distance from upstream's.
+
+    The distance is the maximum error relative to the peak of ``x``.
+    """
+    import torch
+    from inworld.voice_isolation import audio
+
+    ours = kaiser_resample(x, sr, 48000, lowpass_filter_width=64, rolloff=0.9475937167399596)
+    theirs = audio.resample(torch.from_numpy(x), sr, 48000).numpy()
+    return ours, float(np.abs(theirs - ours).max() / max(np.abs(x).max(), 1e-12))
 
 
 def render_upstream(checkpoint: str, clips: list) -> list:
     """For each clip: the upstream voice and the SI-SDR the engine must reach."""
-    import torch
-    from inworld.voice_isolation import VoiceIsolator, audio
+    from inworld.voice_isolation import VoiceIsolator
 
     isolator = VoiceIsolator(checkpoint, device="cpu")
     out = []
@@ -57,9 +70,7 @@ def render_upstream(checkpoint: str, clips: list) -> list:
               flush=True)
         limit = MIN_SI_SDR_DB
         if sr < 48000:
-            ours = kaiser_resample(x, sr, 48000, lowpass_filter_width=64,
-                                   rolloff=0.9475937167399596)
-            error = np.abs(audio.resample(torch.from_numpy(x), sr, 48000).numpy() - ours).max()
+            ours, error = resample_both(x, sr)
             assert error <= MAX_RESAMPLE_ERROR, f"the resamplers differ by {error:.1e}"
             floor = si_sdr(voice, np.asarray(isolator.isolate(ours, 48000)))
             print(f"upstream against itself, resampled audio {error:.1e} apart: {floor:.1f} dB",

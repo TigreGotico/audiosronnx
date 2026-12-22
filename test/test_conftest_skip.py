@@ -16,6 +16,7 @@ ENGINE_LOADERS = [
     ("test_e2e_flowhigh", "_engine", ()),
     ("test_e2e_frcrn", "_denoiser", ()),
     ("test_e2e_gtcrn", "_denoiser", ()),
+    ("test_e2e_inworld", "_isolator", ()),
     ("test_e2e_metadenoiser", "_denoiser", ()),
     ("test_e2e_mossformer2", "_denoiser", ()),
     ("test_e2e_mossformergan", "_denoiser", ()),
