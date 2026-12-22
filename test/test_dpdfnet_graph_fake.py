@@ -148,3 +148,12 @@ def test_board_scores_the_48k_checkpoint(graphs):
     _, rate = engine.denoise(_tone(16000, 0.1), 16000)
     assert rate == 48000
     assert graphs.loaded == ["dpdfnet2_48khz_hr.onnx"]
+
+
+@pytest.mark.xfail(strict=True, reason="list shows a fixed 48 kHz")
+def test_list_does_not_give_dpdfnet_one_rate(capsys):
+    from audiosronnx.cli import main
+
+    main(["list"])
+    line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("dpdfnet "))
+    assert line.endswith("(any rate -> 8, 16 or 48 kHz, from the input)")
