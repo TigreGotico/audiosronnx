@@ -163,7 +163,7 @@ def write_wav(path: str, audio: np.ndarray, sample_rate: int) -> None:
         raise TypeError(f"write_wav needs float audio in [-1, 1], got {audio.dtype}")
     _require_finite(audio)
     # rounded here: libsndfile truncates float input, an error of up to one step
-    pcm = np.clip(np.round(audio * 32768.0), -32768, 32767).astype("<i2")
+    pcm = np.clip(np.round(audio.astype(np.float64) * 32768.0), -32768, 32767).astype("<i2")
     try:
         import soundfile as sf  # type: ignore
 

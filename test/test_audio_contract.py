@@ -320,6 +320,13 @@ def test_write_roundtrip(tmp_path, dtype):
     assert load_audio(path)[0].tolist() == [32767 / 32768, -1.0]
 
 
+def test_write_full_scale_float16(tmp_path):
+    # 32767 is not a float16 number: a clip in that type gives 32768, which wraps to -32768
+    path = str(tmp_path / "a.wav")
+    write_wav(path, np.array([1.0, 4.0, 0.5, -1.0, -4.0], np.float16), SR)
+    assert load_audio(path)[0].tolist() == [32767 / 32768, 32767 / 32768, 0.5, -1.0, -1.0]
+
+
 @pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
 def test_write_nan(tmp_path, value):
     path = tmp_path / "a.wav"
