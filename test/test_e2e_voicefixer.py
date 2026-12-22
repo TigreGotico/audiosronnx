@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from huggingface_hub.errors import LocalEntryNotFoundError
 
 from audiosronnx.engines.voicefixer import (
     _FRAMES,
@@ -74,7 +75,7 @@ def _engine(**kw):
         eng = load_denoise("voicefixer", **kw)
         eng._ensure_models()
         return eng
-    except Exception as exc:
+    except LocalEntryNotFoundError as exc:
         pytest.skip(f"voicefixer weights unavailable: {exc}")
 
 

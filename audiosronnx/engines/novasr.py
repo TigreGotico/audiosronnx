@@ -5,7 +5,7 @@ generator that upsamples 16 kHz speech to 48 kHz in a single time-domain pass. T
 is no spectral front-end: the whole model is one ONNX graph that maps a 16 kHz
 waveform ``[1, 1, T]`` to a 48 kHz waveform ``[1, 1, 3T]``.
 
-It is extremely fast and memory-light, at lower fidelity than LavaSR. Input other than
+It is memory-light, at lower fidelity than LavaSR. Input other than
 16 kHz is resampled to 16 kHz first.
 
 ONNX artifact: ``OpenVoiceOS-Model-Exports/novasr`` (Apache-2.0).
@@ -88,7 +88,7 @@ register_engine(
         adapter_class=NovaSRAdapter,
         description=(
             "NovaSR: ~229 KB conv1d/BigVGAN-snake generator, 16 kHz -> 48 kHz in a "
-            "single time-domain pass. Extremely fast and light, lower fidelity than "
+            "single time-domain pass. Light, lower fidelity than "
             "LavaSR. ONNX from OpenVoiceOS-Model-Exports/novasr."
         ),
         input_sample_rate=_IN_SR,

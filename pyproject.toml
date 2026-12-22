@@ -41,7 +41,8 @@ Repository = "https://github.com/TigreGotico/audiosronnx"
 audiosronnx = "audiosronnx.cli:main"
 
 [project.optional-dependencies]
-# test deps — NO heavy ML deps; unit tests run without downloading weights
+# test deps — NO heavy ML deps; unit tests run without downloading weights,
+# end-to-end engine tests download them
 test = ["pytest", "pytest-cov"]
 # DeepFilterNet3 denoiser: libdf supplies its STFT/ERB frontend + synthesis. A small Rust
 # wheel — no torch, so inference stays onnxruntime-only.
@@ -68,7 +69,8 @@ include = ["audiosronnx*"]
 
 [tool.pytest.ini_options]
 # The benchmark floor test downloads multi-GB weights + gold audio, so it is
-# opt-in only: `pytest -m benchmark`. The default suite stays offline and fast.
+# opt-in only: `pytest -m benchmark`. The default suite also downloads weights,
+# for the end-to-end engine tests.
 markers = [
     "benchmark: cross-engine benchmark floor checks (opt-in; downloads weights + datasets)",
 ]
