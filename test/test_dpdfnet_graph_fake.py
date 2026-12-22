@@ -13,7 +13,10 @@ import pytest
 import soundfile as sf
 
 from audiosronnx import load_denoise
+from audiosronnx._kaiser import kaiser_resample
 from audiosronnx.engines import dpdfnet
+
+XFAIL = pytest.mark.xfail(strict=True, reason="the variant ignores the bandwidth of the clip")
 
 _DELAY = 4  # frames
 
@@ -89,6 +92,67 @@ def test_variant_follows_the_input_rate(graphs, in_rate, out_rate):
     out, rate = load_denoise().denoise(_tone(in_rate), in_rate)
     assert rate == out_rate
     assert out.size == out_rate
+
+
+def _band(top_hz: float, rate: int, level_above_db: float = -np.inf) -> np.ndarray:
+    """One second of white noise up to ``top_hz``, with noise at another level above it."""
+    x = np.random.default_rng(0).standard_normal(rate)
+    spec = np.fft.rfft(x)
+    spec[np.fft.rfftfreq(len(x), 1 / rate) > top_hz] *= 10 ** (level_above_db / 20)
+    return (0.1 * np.fft.irfft(spec, n=len(x))).astype(np.float32)
+
+
+def _click() -> np.ndarray:
+    x = np.zeros(48000, dtype=np.float32)
+    x[24000] = 0.9
+    return x
+
+
+@XFAIL
+@pytest.mark.parametrize("in_rate,top_hz", [(48000, 4000), (48000, 7000), (44100, 4000), (96000, 7000)])
+def test_clip_without_a_high_band_uses_the_16k_graph(graphs, in_rate, top_hz):
+    x = _band(top_hz, in_rate)
+    out, rate = load_denoise().denoise(x, in_rate)
+    assert graphs.loaded == ["dpdfnet2.onnx"]
+    assert (out.size, rate) == (48000, 48000)
+    ref = kaiser_resample(x, in_rate, 48000)
+    assert np.corrcoef(out, ref)[0, 1] > 0.999
+
+
+@pytest.mark.parametrize("x", [
+    _band(24000, 48000),
+    _band(12000, 48000),
+    _band(4000, 48000, level_above_db=-64),
+    np.zeros(48000, dtype=np.float32),
+    _click(),
+    _band(4000, 48000)[:200],
+    np.full(1, 0.5, dtype=np.float32),
+], ids=["full band", "12 kHz", "weak high band", "silence", "click", "4 ms", "1 sample"])
+def test_other_clips_use_the_48k_graph(graphs, x):
+    out, rate = load_denoise().denoise(x, 48000)
+    assert graphs.loaded == ["dpdfnet2_48khz_hr.onnx"]
+    assert (out.size, rate) == (x.size, 48000)
+
+
+@pytest.mark.parametrize("in_rate,size", [(48000, 24001), (48000, 24002), (44100, 22051), (22050, 9999)])
+def test_length_does_not_depend_on_the_graph(graphs, in_rate, size):
+    narrow, wide = _band(4000, in_rate)[:size], _band(in_rate / 2, in_rate)[:size]
+    dn = load_denoise()
+    assert dn.denoise(narrow, in_rate)[0].size == dn.denoise(wide, in_rate)[0].size
+
+
+def test_named_model_ignores_the_bandwidth(graphs):
+    load_denoise("dpdfnet", model="dpdfnet2_48khz").denoise(_band(4000, 48000), 48000)
+    assert graphs.loaded == ["dpdfnet2_48khz_hr.onnx"]
+
+
+@XFAIL
+def test_sample_rate_is_the_output_rate_of_the_last_call(graphs):
+    dn = load_denoise()
+    dn.denoise(_tone(8000), 8000)
+    dn.denoise(_band(4000, 48000), 48000)
+    assert graphs.loaded == ["dpdfnet2_8khz.onnx", "dpdfnet2.onnx"]
+    assert dn.sample_rate == 48000
 
 
 def test_empty_input_reports_the_rate_of_the_variant(graphs):

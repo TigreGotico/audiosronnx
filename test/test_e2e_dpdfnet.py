@@ -146,6 +146,22 @@ def test_default_denoiser_keeps_8k_speech(load_engine, speech8k_path):
     assert np.corrcoef(ref[:n], out[:n])[0, 1] >= 0.95
 
 
+@pytest.mark.xfail(strict=True, reason="the variant ignores the bandwidth of the clip")
+@pytest.mark.parametrize("clip", ["speech8k_path", "speech16k_path"])
+def test_default_denoiser_keeps_narrow_speech_in_a_48k_file(load_engine, request, clip):
+    """Clean 8 or 16 kHz speech that arrives at 48 kHz keeps its level and waveform."""
+    import soundfile as sf
+
+    from audiosronnx._kaiser import kaiser_resample
+
+    speech, sr = sf.read(request.getfixturevalue(clip), dtype="float32")
+    x = kaiser_resample(speech, sr, 48000)
+    out, rate = _denoiser(load_engine).denoise(x, 48000)
+    assert (out.size, rate) == (x.size, 48000)
+    assert abs(20 * np.log10(out.std() / x.std())) <= 3.0
+    assert np.corrcoef(x, out)[0, 1] >= 0.95
+
+
 # --- adversarial: must not crash, must stay finite, must keep the length contract --- #
 def test_dpdfnet_empty_input(load_engine):
     out, _ = _denoiser(load_engine).denoise(np.zeros(0, dtype=np.float32), 48000)

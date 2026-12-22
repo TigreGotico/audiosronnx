@@ -168,3 +168,36 @@ def test_lavasr_enhancer_is_fed_48khz_audio():
     mel = mels[0][0]
     assert 93 <= mel.shape[1] <= 95  # one second at 48 kHz, hop 512
     assert int(np.argmax(mel[:, mel.shape[1] // 2])) == 60
+
+
+@pytest.mark.xfail(strict=True, raises=ValueError, reason="scipy shrinks the window of a short clip")
+@pytest.mark.parametrize("denoise", [False, True])
+@pytest.mark.parametrize("size", [1, 2, 100, 400, 512])
+def test_lavasr_very_short_clip_has_the_right_length(size, denoise):
+    from types import SimpleNamespace
+
+    from audiosronnx.engines.lavasr import LavaSRAdapter
+
+    def session(name, run):
+        return SimpleNamespace(run=run, get_inputs=lambda: [SimpleNamespace(name=name)])
+
+    def head(_, feeds):
+        silent = np.zeros((1, 1025, feeds["x"].shape[2]), np.float32)
+        return [silent, silent]
+
+    model = LavaSRAdapter(denoise=denoise)
+    model._backbone = session("x", lambda _, feeds: [feeds["x"]])
+    model._head = session("x", head)
+    model._denoiser = session("x", lambda _, feeds: [feeds["x"]])
+    out, rate = model.upscale(np.full(size, 0.1, dtype=np.float32), 16000)
+    assert (out.size, rate) == (3 * size, 48000)
+    assert np.isfinite(out).all()
+
+
+@pytest.mark.xfail(strict=True, reason="scipy shrinks the window of a short clip")
+def test_lavasr_stft_of_a_short_clip_is_that_of_the_zero_padded_clip():
+    from audiosronnx.engines.lavasr import _stft
+
+    x = np.random.default_rng(0).standard_normal(300).astype(np.float32)
+    padded = np.pad(x, (0, 212))
+    np.testing.assert_array_equal(_stft(x, 16000, 512, 256), _stft(padded, 16000, 512, 256))
