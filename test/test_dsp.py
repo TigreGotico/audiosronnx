@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx._stft import istft, stft
@@ -73,3 +74,62 @@ def test_lavasr_istft_inverts_stft():
     x = (0.5 * np.sin(2 * np.pi * 440 * t / 16000)).astype(np.float32)
     y = _istft(_stft(x, 16000, 512, 256), 16000, 512, 256, len(x))
     assert np.max(np.abs(y[512:-512] - x[512:-512])) < 1e-4
+
+
+def _band_limited_noise(sr, seconds, top_hz):
+    """White noise with every FFT bin above ``top_hz`` set to zero."""
+    x = np.random.default_rng(0).standard_normal(int(sr * seconds))
+    spec = np.fft.rfft(x)
+    spec[np.fft.rfftfreq(len(x), 1 / sr) > top_hz] = 0
+    return (0.1 * np.fft.irfft(spec, n=len(x))).astype(np.float32)
+
+
+def _merged_probe_level(x, sr, probe_hz, **kwargs):
+    """Amplitude of the enhancer's ``probe_hz`` tone in the output of a stub-model run."""
+    from audiosronnx.engines.lavasr import LavaSRAdapter
+
+    model = LavaSRAdapter(**kwargs)
+    model._backbone = object()  # no weights: the enhancer is a 0.1 tone
+    model._run_enhancer = lambda w: (
+        0.1 * np.sin(2 * np.pi * probe_hz * np.arange(len(w)) / 44100)
+    ).astype(np.float32)
+    out, rate = model.upscale(x, sr)
+    k = int(round(probe_hz * len(out) / rate))
+    return 2 * np.abs(np.fft.rfft(out))[k] / len(out)
+
+
+@pytest.mark.xfail(strict=True, reason="4a.02")
+@pytest.mark.parametrize("sr,top_hz,probe_hz", [(16000, 4000, 6000), (48000, 7500, 7750)])
+def test_lavasr_keeps_enhanced_band_above_input_bandwidth(sr, top_hz, probe_hz):
+    x = _band_limited_noise(sr, 3, top_hz)
+    assert abs(_merged_probe_level(x, sr, probe_hz) - 0.1) < 0.01
+
+
+def test_lavasr_cutoff_hz_overrides_measured_bandwidth():
+    x = _band_limited_noise(16000, 3, 4000)
+    assert _merged_probe_level(x, 16000, 6000, cutoff_hz=8000) < 0.01
+
+
+@pytest.mark.xfail(strict=True, reason="4a.02")
+@pytest.mark.parametrize("seconds,gain,click", [
+    (3, 1.0, False), (3, 0.001, False), (0.1, 1.0, False), (3, 1.0, True),
+])
+def test_lavasr_measured_cutoff_follows_bandwidth(seconds, gain, click):
+    from audiosronnx.engines.lavasr import _measured_cutoff
+
+    x = gain * _band_limited_noise(16000, seconds, 4000)
+    if click:
+        x[len(x) // 2] = 0.99
+    assert 3900 <= _measured_cutoff(x, 16000) <= 4300
+
+
+@pytest.mark.xfail(strict=True, reason="4a.02")
+@pytest.mark.parametrize("x", [
+    _band_limited_noise(16000, 1, 8000),
+    np.zeros(16000, dtype=np.float32),
+    np.zeros(1, dtype=np.float32),
+])
+def test_lavasr_measured_cutoff_of_full_band_or_silence_is_nyquist(x):
+    from audiosronnx.engines.lavasr import _measured_cutoff
+
+    assert _measured_cutoff(x, 16000) == 8000
