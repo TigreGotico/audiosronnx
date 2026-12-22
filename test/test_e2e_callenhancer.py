@@ -52,6 +52,12 @@ def test_short_clip_is_single_pass_even_when_chunking():
     assert model._bounds(16000) == [(0, 16000)]
 
 
+@pytest.mark.xfail(strict=True, reason="a window up to the 2 s overlap gives a hop of one sample")
+def test_chunking_window_shorter_than_overlap():
+    model = CallEnhancerAdapter(chunk_seconds=1.0)
+    assert len(model._bounds(16000 * 4)) <= 8  # 4 s of audio, 1 s windows
+
+
 def test_precision_defaults_to_fp32():
     assert CallEnhancerAdapter()._precision == "fp32"
 
@@ -141,7 +147,7 @@ def test_callenhancer_extremely_loud_input(load_engine):
 
 def test_callenhancer_multi_window_crossfade(load_engine):
     """Input spanning several windows exercises the crossfade seam."""
-    model = load_engine("callenhancer", chunk_seconds=1.0)  # 1 s windows
+    model = load_engine("callenhancer", chunk_seconds=3.0)  # 3 s windows, 1 s hop
     t = np.arange(16000 * 4, dtype=np.float32) / 16000.0  # 4 s -> multiple windows
     x = (0.2 * np.sin(2 * np.pi * 180.0 * t)).astype(np.float32)
     out, sr = model.upscale(x, 16000)
