@@ -142,6 +142,32 @@ def test_measured_bandwidth_follows_short_speech_over_hum(seconds, speech_second
     assert 3900 <= measured_bandwidth(x.astype(np.float32), 16000) <= 4300
 
 
+@pytest.mark.xfail(strict=True, reason="rumble sets the spectral peak")
+def test_lavasr_keeps_the_input_band_under_loud_rumble():
+    """The enhancer must not replace real 3-8 kHz speech when rumble is 20 dB louder."""
+    x = _band_limited_noise(16000, 3, 3000) + 0.01 * _band_limited_noise(16000, 3, 8000)
+    rumble = _band_limited_noise(16000, 3, 120)
+    x += 10 * x.std() / rumble.std() * rumble
+    assert _merged_probe_level(x, 16000, 5000) < 0.01
+
+
+@pytest.mark.parametrize("seconds", [0.001, 0.05, 3])
+def test_measured_bandwidth_of_hum_alone_is_not_zero(seconds):
+    from audiosronnx._bandwidth import measured_bandwidth
+
+    hum = 0.1 * np.sin(2 * np.pi * 50 * np.arange(int(seconds * 16000)) / 16000)
+    assert 200 <= measured_bandwidth(hum.astype(np.float32), 16000) <= 8000
+
+
+def test_measured_bandwidth_of_a_long_clip_uses_every_part():
+    """The 0.3 s of full-band sound at the end of 60 s sets the edge."""
+    from audiosronnx._bandwidth import measured_bandwidth
+
+    x = _band_limited_noise(16000, 60, 2000)
+    x[-4800:] = _band_limited_noise(16000, 0.3, 6000)
+    assert 5900 <= measured_bandwidth(x, 16000) <= 6300
+
+
 def test_lavasr_enhancer_is_fed_48khz_audio():
     # Upstream resamples to 48 kHz and keeps the 44.1 kHz mel filterbank of the
     # checkpoint config. A 4 kHz tone is then at 4000 * 44100 / 48000 = 3675 Hz on

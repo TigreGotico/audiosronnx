@@ -130,6 +130,26 @@ def test_other_clips_use_the_48k_graph(graphs, x):
     assert (out.size, rate) == (x.size, 48000)
 
 
+@pytest.mark.parametrize("x,graph", [
+    (_band(9200, 48000), "dpdfnet2.onnx"),
+    (_band(9700, 48000), "dpdfnet2_48khz_hr.onnx"),
+    (_band(4000, 48000, level_above_db=-69), "dpdfnet2.onnx"),
+    (_band(4000, 48000, level_above_db=-64), "dpdfnet2_48khz_hr.onnx"),
+], ids=["9.2 kHz", "9.7 kHz", "-69 dB", "-64 dB"])
+def test_limits_of_the_choice(graphs, x, graph):
+    load_denoise().denoise(x, 48000)
+    assert graphs.loaded == [graph]
+
+
+@pytest.mark.xfail(strict=True, reason="rumble sets the spectral peak")
+def test_loud_rumble_does_not_hide_the_high_band(graphs):
+    x = _band(4000, 48000, level_above_db=-50)
+    rumble = _band(120, 48000)
+    x += 10 * x.std() / rumble.std() * rumble
+    load_denoise().denoise(x, 48000)
+    assert graphs.loaded == ["dpdfnet2_48khz_hr.onnx"]
+
+
 @pytest.mark.parametrize("in_rate,size", [(48000, 24001), (48000, 24002), (44100, 22051), (22050, 9999)])
 def test_length_does_not_depend_on_the_graph(graphs, in_rate, size):
     narrow, wide = _band(4000, in_rate)[:size], _band(in_rate / 2, in_rate)[:size]
