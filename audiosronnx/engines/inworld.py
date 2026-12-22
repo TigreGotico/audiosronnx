@@ -103,8 +103,8 @@ class InworldAdapter(Denoiser):
 
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = os.cpu_count() or 4
-        opts.enable_cpu_mem_arena = False    # the arena adds gigabytes to the peak memory
-        opts.log_severity_level = 3      # the graph has hundreds of unused constants to warn of
+        opts.enable_cpu_mem_arena = False  # the arena adds gigabytes to the peak memory
+        opts.log_severity_level = 3  # errors only: the graph has hundreds of unused constants
         path = self._onnx_path or resolve(
             _ONNX, hf_repo=_HF_REPO, revision=self._revision, cache_dir=self._cache_dir)
         self._sess = ort.InferenceSession(
