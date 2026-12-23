@@ -45,7 +45,8 @@ audiosronnx denoise-dir clips_in/ clips_out/ --engine gtcrn
 | `--threads` | ONNX Runtime threads, 1 or more. See [Threads](api.md#threads) |
 
 An option or a `--model` value that the engine does not take is a usage error, with exit
-code 2.
+code 2. An `--engine` name that the command does not load is a usage error too, and the
+message lists the engines of the command.
 
 Output lands at the engine's native rate, which is not necessarily the input rate. Without
 `--model`, `dpdfnet` takes its output rate from the input rate, and its variant from the

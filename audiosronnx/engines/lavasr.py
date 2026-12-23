@@ -140,7 +140,8 @@ class LavaSRAdapter(SRModel):
 
         out = np.zeros_like(den_in, dtype=np.float32)
         weights = np.zeros((den_in.shape[2],), dtype=np.float32)
-        window = np.hanning(_DEN_CHUNK).astype(np.float32)
+        # np.hanning ends in zeros, and only the first chunk covers frame 0
+        window = np.maximum(np.hanning(_DEN_CHUNK), 1e-3).astype(np.float32)
         stride = max(1, _DEN_CHUNK // 2)
         frames = den_in.shape[2]
         name = self._denoiser.get_inputs()[0].name

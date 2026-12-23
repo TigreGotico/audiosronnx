@@ -106,9 +106,10 @@ class MossFormer2Adapter(Denoiser):
 
     def _enhance(self, scaled: np.ndarray) -> np.ndarray:
         """Run one segment (already ``_MAX_WAV``-scaled) and return it enhanced."""
+        n = scaled.size
+        # no centre padding: without this the samples after the last hop get no frame
+        scaled = np.pad(scaled, (0, max(_WIN - n, -(n - _WIN) % _HOP)))
         feats = self._features(scaled)
-        if feats.shape[1] == 0:            # shorter than one analysis window
-            return np.zeros(scaled.size, dtype=np.float32)
         mask = self._sess.run(None, {self._sess.get_inputs()[0].name: feats})[0]
 
         window = hamming(_WIN)
@@ -118,7 +119,7 @@ class MossFormer2Adapter(Denoiser):
         frames = min(spec.shape[1], mask.shape[1])
         masked = spec[:, :frames] * mask[:, :frames, 0]
         return istft(masked, n_fft=_WIN, hop_size=_HOP, win_size=_WIN,
-                     center=False, length=scaled.size, window=window)
+                     center=False, length=n, window=window)
 
     def _denoise_array(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:
         self._ensure_models()

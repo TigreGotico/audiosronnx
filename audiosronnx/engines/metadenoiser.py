@@ -37,6 +37,7 @@ import numpy as np
 from huggingface_hub.errors import EntryNotFoundError, LocalEntryNotFoundError
 
 from audiosronnx._kaiser import kaiser_resample
+from audiosronnx._windows import crossfade_windows
 from audiosronnx.base import Denoiser, EngineEntry, register_engine
 from audiosronnx.session import ModelFiles
 
@@ -129,22 +130,12 @@ class MetaDenoiserAdapter(Denoiser):
             return np.ascontiguousarray(self._run_window(x)[:n_out], dtype=np.float32)
 
         # slide the fixed window, crossfading the overlap so seams do not click
-        stride = _WINDOW - _OVERLAP
         out = np.zeros(n_out, dtype=np.float64)
         weight = np.zeros(n_out, dtype=np.float64)
-        ramp = np.linspace(0.0, 1.0, _OVERLAP, dtype=np.float64)
-        start = 0
-        while start < n_out:
-            chunk = x[start:start + _WINDOW]
-            enhanced = self._run_window(chunk)[:chunk.size]
-            envelope = np.ones(chunk.size, dtype=np.float64)
-            if start > 0:
-                envelope[:min(_OVERLAP, chunk.size)] = ramp[:min(_OVERLAP, chunk.size)]
-            if start + _WINDOW < n_out:
-                envelope[-_OVERLAP:] = ramp[::-1]
-            out[start:start + chunk.size] += enhanced * envelope
-            weight[start:start + chunk.size] += envelope
-            start += stride
+        for start, envelope in crossfade_windows(n_out, _WINDOW, _OVERLAP):
+            block = slice(start, start + _WINDOW)
+            out[block] += self._run_window(x[block])[:_WINDOW] * envelope
+            weight[block] += envelope
 
         return np.ascontiguousarray(
             out / np.where(weight > 1e-8, weight, 1.0), dtype=np.float32)

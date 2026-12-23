@@ -29,12 +29,13 @@ Reference
 """
 from __future__ import annotations
 
-from typing import Iterator, List, Optional, Tuple
+from typing import List, Optional
 
 import numpy as np
 
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx._stft import istft, stft
+from audiosronnx._windows import crossfade_windows
 from audiosronnx.base import Denoiser, EngineEntry, register_engine
 from audiosronnx.session import ModelFiles
 
@@ -47,22 +48,6 @@ _N_FFT = 2048
 _HOP = 480
 _WINDOW = 8 * _SR
 _OVERLAP = 2 * _SR
-
-
-def _windows(n: int) -> Iterator[Tuple[int, np.ndarray]]:
-    """The start and the crossfade weights of each window over ``n`` > ``_WINDOW`` samples."""
-    starts = list(range(0, n - _WINDOW, _WINDOW - _OVERLAP)) + [n - _WINDOW]
-    ramp = np.linspace(0.0, 1.0, _OVERLAP, dtype=np.float32)
-    for i, start in enumerate(starts):
-        weight = np.ones(_WINDOW, dtype=np.float32)
-        if i > 0:
-            # the last window reaches back past the crossfade: it is silent up to there
-            fade_in = starts[i - 1] + _WINDOW - _OVERLAP - start
-            weight[:fade_in] = 0.0
-            weight[fade_in:fade_in + _OVERLAP] = ramp
-        if start + _WINDOW < n:
-            weight[-_OVERLAP:] = ramp[::-1]
-        yield start, weight
 
 
 class InworldAdapter(Denoiser):
@@ -129,8 +114,9 @@ class InworldAdapter(Denoiser):
             return self._run_window(x)
         voice = np.zeros(x.size, dtype=np.float32)
         total = np.zeros(x.size, dtype=np.float32)
-        for start, weight in _windows(x.size):
+        for start, weight in crossfade_windows(x.size, _WINDOW, _OVERLAP):
             block = slice(start, start + _WINDOW)
+            weight = weight.astype(np.float32)
             voice[block] += self._run_window(x[block]) * weight
             total[block] += weight
         return voice / total

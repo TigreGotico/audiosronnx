@@ -23,7 +23,7 @@ from .api import (
     load_sr,
 )
 from .audio import read_wav
-from .base import ENGINE_REGISTRY, available_models, get_engine
+from .base import ENGINE_REGISTRY, get_engine
 
 
 def _describe(name: str) -> None:
@@ -37,21 +37,21 @@ def _describe(name: str) -> None:
         print(f"    {entry.description}")
 
 
-def _cmd_list(args) -> int:
-    denoisers = set(available_denoisers())
-    separators = set(available_separators())
-    sr_engines = [n for n in available_models() if n not in denoisers | separators]
+def _sr_engines() -> List[str]:
+    return sorted(a for a, e in ENGINE_REGISTRY.items() if e.kind == "sr")
 
+
+def _cmd_list(args) -> int:
     print("super-resolution / bandwidth extension  (load_sr, audiosronnx upscale)")
-    for name in sr_engines:
+    for name in _sr_engines():
         _describe(name)
     print()
     print("denoising  (load_denoise, audiosronnx denoise)")
-    for name in sorted(denoisers):
+    for name in available_denoisers():
         _describe(name)
     print()
     print("speech separation  (load_separate)")
-    for name in sorted(separators):
+    for name in available_separators():
         _describe(name)
     return 0
 
@@ -136,6 +136,7 @@ def _add_threads_arg(parser: argparse.ArgumentParser) -> None:
 
 def _add_denoise_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--engine", default=DEFAULT_DENOISER,
+                        choices=available_denoisers(), metavar="ENGINE",
                         help=f"denoise engine (default: {DEFAULT_DENOISER})")
     parser.add_argument("--model", default=None,
                         help="engine-specific checkpoint, e.g. dpdfnet8 or vb (default for "
@@ -156,7 +157,8 @@ def build_parser() -> argparse.ArgumentParser:
     pu = sub.add_parser("upscale", help="upscale one audio file to 48 kHz")
     pu.add_argument("input")
     pu.add_argument("output")
-    pu.add_argument("--engine", default=DEFAULT_ENGINE)
+    pu.add_argument("--engine", default=DEFAULT_ENGINE, choices=_sr_engines(),
+                    metavar="ENGINE")
     pu.add_argument("--denoise", action="store_true", help="LavaSR: run the denoiser")
     pu.add_argument("--precision", choices=("fp32", "int8"), default=None,
                     help="CallEnhancer: feature-extractor precision")
@@ -166,7 +168,8 @@ def build_parser() -> argparse.ArgumentParser:
     pd = sub.add_parser("upscale-dir", help="upscale every file in a directory")
     pd.add_argument("in_dir")
     pd.add_argument("out_dir")
-    pd.add_argument("--engine", default=DEFAULT_ENGINE)
+    pd.add_argument("--engine", default=DEFAULT_ENGINE, choices=_sr_engines(),
+                    metavar="ENGINE")
     pd.add_argument("--denoise", action="store_true", help="LavaSR: run the denoiser")
     pd.add_argument("--precision", choices=("fp32", "int8"), default=None,
                     help="CallEnhancer: feature-extractor precision")

@@ -222,9 +222,9 @@ class FLowHighAdapter(SRModel):
             x = resample_poly(x, _SR // g, sample_rate // g).astype(np.float32)
         cond_wave = (x / max(float(np.max(np.abs(x))), 1e-12)).astype(np.float32)
 
+        # the vocoder gives one hop per whole mel frame
+        cond_wave = np.pad(cond_wave, (0, -cond_wave.size % _HOP))
         cond = log_mel(cond_wave).astype(np.float32)
-        if cond.shape[1] == 0:      # shorter than one analysis window: nothing to extend
-            return np.zeros(target, dtype=np.float32)
         mel = self._integrate(cond)
         wav = self._voc.run(
             None, {"mel": np.ascontiguousarray(mel.transpose(0, 2, 1), dtype=np.float32)}

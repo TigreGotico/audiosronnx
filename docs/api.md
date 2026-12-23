@@ -27,6 +27,9 @@ load_sr(engine="lavasr", *, providers=None, cache_dir=None, revision=None, **eng
 A keyword that the engine does not take raises `TypeError`. A custom engine that takes its
 own keywords names them in `__init__` and passes no other keyword to the base class.
 
+A loader raises `ValueError` for an engine of another kind, and the message names the
+loader for that engine. An unknown alias raises `KeyError`.
+
 ### `SRModel`
 
 | Method | Returns |
