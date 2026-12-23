@@ -23,6 +23,7 @@ Print the clip count, the speakers and the durations of a manifest::
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -184,6 +185,10 @@ def stats(manifest: dict) -> str:
 
 def load_manifest(name: str, folder: Path = MANIFEST_DIR) -> dict:
     return json.loads((folder / f"{name}.json").read_text())
+
+
+def manifest_sha256(manifest: dict) -> str:
+    return hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
 
 
 def select(count: int, limit: Optional[int] = None, part: tuple[int, int] = (1, 1)) -> list[int]:

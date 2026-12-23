@@ -54,7 +54,7 @@ speaker = ["speakeronnx>=0.1.0a2"]
 convert = ["torch", "torchaudio", "onnx", "huggingface_hub", "vocos", "einops", "gdown", "transformers", "descript-audio-codec"]
 # cross-engine benchmark (benchmarks/). No torch in the scoring path. `datasets`
 # brings pyarrow, which reads the parquet files of the clip sets.
-benchmark = ["speechonnxmetrics>=0.0.1", "datasets", "soundfile", "speakeronnx>=0.1.0a2"]
+benchmark = ["speechonnxmetrics>=0.6.0a1", "datasets", "soundfile", "speakeronnx>=0.1.0a2"]
 
 [tool.setuptools.dynamic]
 version = {attr = "audiosronnx.version.__version__"}

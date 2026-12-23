@@ -1,7 +1,10 @@
 """The metrics of each condition, from ``speechonnxmetrics``. It runs in its own process.
 
 Every metric gives a score or a reason: a metric that fails, or gives a value that is not
-finite, has ``None`` in ``scores`` and its message in ``errors``.
+finite, has ``None`` in ``scores`` and its message in ``errors``. An output whose length is
+more than 1 % off the reference has no score at all.
+
+The output is not moved in time. Its delay against the reference is measured and stored.
 """
 from __future__ import annotations
 
@@ -16,13 +19,17 @@ from audiosronnx._kaiser import kaiser_resample
 
 #: score keys of a metric that gives more than the one with its own name
 _KEYS = {"dnsmos": ("dnsmos.ovrl", "dnsmos.sig", "dnsmos.bak"), "sigmos": ("sigmos.ovrl",)}
+#: SIGMOS is a full-band model, so it gets 48 kHz in every condition
+_ALONE_RATE = {"sigmos": 48000}
+#: these grow with a difference of level, so the output gets the RMS of the reference first
+_LEVEL_MATCHED = ("lsd", "mel_l1")
 
 
 @dataclass(frozen=True)
 class Plan:
     alone: tuple[str, ...]  # scored on the output alone
     against: tuple[str, ...]  # scored against the clean reference
-    rate: int  # sample rate of both kinds of scoring
+    rate: int  # sample rate of both kinds of scoring, but for _ALONE_RATE
 
 
 PLANS = {
@@ -68,7 +75,25 @@ def _metrics(audio: np.ndarray, names, sr: int, ref: Optional[np.ndarray] = None
     return scores, errors
 
 
-def _separation(outputs, out_sr, refs, ref_sr, mixture, mixture_sr) -> tuple[dict, dict]:
+def _length_error(audio: np.ndarray, sr: int, ref: np.ndarray, ref_sr: int) -> Optional[str]:
+    got, want = len(audio) / sr, len(ref) / ref_sr
+    if abs(got - want) > 0.01 * want:
+        return f"length: the output holds {got:.3f} s and the reference {want:.3f} s"
+    return None
+
+
+def _delay_ms(output: np.ndarray, ref: np.ndarray, rate: int) -> Optional[float]:
+    """The lag of the strongest cross-correlation, up to 500 ms; positive when the output is late."""
+    if not output.any() or not ref.any():
+        return None
+    size = 1 << (len(output) + len(ref)).bit_length()
+    correlation = np.fft.irfft(np.fft.rfft(output, size) * np.conj(np.fft.rfft(ref, size)), size)
+    reach = min(rate // 2, len(output) - 1, len(ref) - 1)
+    lags = np.arange(-reach, reach + 1)
+    return round(float(lags[np.argmax(np.abs(correlation[lags]))]) * 1000 / rate, 3)
+
+
+def _separation(outputs, out_sr, refs, ref_sr, mixture, mixture_sr) -> tuple[dict, dict, Optional[float]]:
     """SI-SDR improvement over the mixture and ESTOI, for the best order of the outputs."""
     rate = 16000
     refs = [_at(r, ref_sr, rate) for r in refs]
@@ -90,28 +115,45 @@ def _separation(outputs, out_sr, refs, ref_sr, mixture, mixture_sr) -> tuple[dic
         gains = [table[i][j] - against(mixture, refs[j], "si_sdr") for j, i in enumerate(order)]
         scores["si_sdri"] = float(np.mean(gains))
     except ValueError as exc:
-        return scores, {"si_sdri": str(exc), "estoi": str(exc)}
+        return scores, {"si_sdri": str(exc), "estoi": str(exc)}, None
     try:
         scores["estoi"] = float(np.mean([against(outputs[i], refs[j], "estoi") for j, i in enumerate(order)]))
     except ValueError as exc:
         errors["estoi"] = str(exc)
-    return scores, errors
+    delays = [_delay_ms(outputs[i], refs[j], rate) for j, i in enumerate(order)]
+    delays = [d for d in delays if d is not None]
+    return scores, errors, float(np.median(delays)) if delays else None
 
 
 def score(condition: str, outputs: list[np.ndarray], out_sr: int, refs: list[np.ndarray], ref_sr: int,
-          mixture: np.ndarray, mixture_sr: int) -> tuple[dict, dict]:
-    """``(scores, errors)`` of one output; ``mixture`` is what the engine got."""
+          mixture: np.ndarray, mixture_sr: int) -> tuple[dict, dict, Optional[float]]:
+    """``(scores, errors, delay_ms)`` of one output; ``mixture`` is what the engine got."""
+    for output in outputs:
+        reason = _length_error(output, out_sr, refs[0], ref_sr)
+        if reason:
+            return dict.fromkeys(keys(condition)), dict.fromkeys(keys(condition), reason), None
     name = _plan(condition)
     if name == "separate":
         return _separation(outputs, out_sr, refs, ref_sr, mixture, mixture_sr)
     plan = PLANS[name]
     output, ref = outputs[0], refs[0]
-    scores, errors = _metrics(_at(output, out_sr, plan.rate), plan.alone, plan.rate)
+    scores, errors = {}, {}
+
+    def add(audio, names, rate, reference=None):
+        more_scores, more_errors = _metrics(audio, names, rate, reference)
+        scores.update(more_scores)
+        errors.update(more_errors)
+
+    for metric in plan.alone:
+        rate = _ALONE_RATE.get(metric, plan.rate)
+        add(_at(output, out_sr, rate), [metric], rate)
     out_r, ref_r = _at(output, out_sr, plan.rate), _at(ref, ref_sr, plan.rate)
     n = min(len(out_r), len(ref_r))
-    more_scores, more_errors = _metrics(out_r[:n], plan.against, plan.rate, ref_r[:n])
-    scores.update(more_scores)
-    errors.update(more_errors)
+    out_r, ref_r = out_r[:n], ref_r[:n]
+    power = float(np.mean(out_r ** 2))
+    level = out_r * math.sqrt(float(np.mean(ref_r ** 2)) / power) if power else out_r
+    for metric in plan.against:
+        add(level if metric in _LEVEL_MATCHED else out_r, [metric], plan.rate, ref_r)
     try:
         from speechonnxmetrics.speaker import speaker_similarity
 
@@ -119,4 +161,4 @@ def score(condition: str, outputs: list[np.ndarray], out_sr: int, refs: list[np.
     except Exception as exc:  # noqa: BLE001 - recorded, not hidden
         scores["speaker_similarity"] = None
         errors["speaker_similarity"] = f"{type(exc).__name__}: {exc}"[:200]
-    return scores, errors
+    return scores, errors, _delay_ms(_at(output, out_sr, ref_sr), ref, ref_sr)

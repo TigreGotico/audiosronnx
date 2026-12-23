@@ -1,11 +1,12 @@
 """Result files: one JSON line of header, then one line for each clip.
 
 A row holds the clip (``n`` is its place in the manifest), the CPU, the times, the peak
-memory of the engine process up to that clip, and ``scores`` with ``errors``.
+memory of the engine process up to that clip, the delay of the output against the reference,
+and ``scores`` with ``errors``.
 
-Join the parts of a split run::
+Join the parts of a split run; ``--limit`` is the one of the run::
 
-    python -m benchmarks.results merge OUT PART...
+    python -m benchmarks.results merge OUT PART... [--limit N]
 """
 from __future__ import annotations
 
@@ -17,6 +18,8 @@ from pathlib import Path
 from typing import Optional
 
 import numpy as np
+
+from .clips import MANIFEST_DIR, load_manifest, manifest_sha256, select
 
 
 def _line(record: dict) -> str:
@@ -32,16 +35,19 @@ def read(path: Path) -> tuple[Optional[dict], list[dict]]:
     return header["header"], rows
 
 
-def resume(path: Path, header: dict) -> set[str]:
+def resume(path: Path, header: dict, retry_failed: bool = False) -> set[str]:
     """Make ``path`` ready for appends and give the ids of the clips that it holds.
 
-    A cut last line is removed. A file of another run is refused.
+    A cut last line is removed, and with ``retry_failed`` so is each row with an error. A
+    file of another run is refused.
     """
     found, rows = read(path) if path.is_file() else (None, [])
     if found is not None and found != header:
         differ = sorted(k for k in {*found, *header} if found.get(k) != header.get(k))
         raise SystemExit(f"{path} is from another run: {', '.join(differ)} differ. "
                          "Remove it or give another --out.")
+    if retry_failed:
+        rows = [row for row in rows if not row["errors"]]
     write(path, header, rows)
     return {row["id"] for row in rows}
 
@@ -58,7 +64,7 @@ def append(path: Path, row: dict) -> None:
         out.write(_line(row))
 
 
-def merge(out: Path, parts: list[Path]) -> None:
+def merge(out: Path, parts: list[Path], manifest_dir: Path = MANIFEST_DIR, limit: Optional[int] = None) -> None:
     """Join parts of one run into the file that a single run writes."""
     headers, rows = [], {}
     for part in parts:
@@ -70,6 +76,13 @@ def merge(out: Path, parts: list[Path]) -> None:
             rows[row["id"]] = row
     if any(header is None or header != headers[0] for header in headers):
         raise SystemExit("the parts are not from one run: their headers differ")
+    manifest = load_manifest(headers[0]["set"], manifest_dir)
+    if manifest_sha256(manifest) != headers[0]["manifest_sha256"]:
+        raise SystemExit("the parts are from another manifest")
+    wanted = [manifest["clips"][p]["id"] for p in select(len(manifest["clips"]), limit)]
+    missing = [clip for clip in wanted if clip not in rows]
+    if missing:
+        raise SystemExit(f"the parts lack {len(missing)} clips: {', '.join(missing)}")
     write(out, headers[0], sorted(rows.values(), key=lambda row: row["n"]))
 
 
@@ -122,8 +135,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("command", choices=["merge"])
     ap.add_argument("out", type=Path)
     ap.add_argument("parts", type=Path, nargs="+")
+    ap.add_argument("--limit", type=int)
+    ap.add_argument("--manifests", type=Path, default=MANIFEST_DIR)
     args = ap.parse_args(argv)
-    merge(args.out, args.parts)
+    merge(args.out, args.parts, args.manifests, args.limit)
     return 0
 
 
