@@ -57,7 +57,7 @@ Runtime dependencies are `numpy`, `onnxruntime`, `scipy`, `soundfile` and `huggi
 | Noisy and narrowband | `dpdfnet`, then `lavasr` |
 | Telephony with codec damage | `callenhancer` (restoration) |
 | Damage of several types at once | `voicefixer` (restoration) |
-| Other voices over the speaker | `voiceisolator` (keeps one speaker) |
+| Other voices over the speaker | `voiceisolator` (16 kHz, keeps the enrolled speaker), `inworld` (48 kHz recordings, keeps the main speaker) |
 | Two talkers in one recording | `mossformer2ss` (separation, `load_separate`) |
 | Another voice between the sentences of the speaker | `mute_other_voices` (diarization, no engine) |
 | Small footprint | `gtcrn` (denoise), `novasr` (extend) |
