@@ -123,7 +123,8 @@ def load_separate(
         providers: onnxruntime execution providers (default CPU).
         cache_dir: override the model download cache directory.
         revision: pin a HuggingFace revision for the model weights.
-        **engine_kwargs: forwarded to the engine adapter (e.g. ``main_voice=True``, ``num_threads=2``).
+        **engine_kwargs: forwarded to the engine adapter (e.g. ``main_voice=True``,
+            ``num_threads=2``).
 
     Example:
         >>> from audiosronnx import load_separate
