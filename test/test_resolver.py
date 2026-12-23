@@ -123,3 +123,11 @@ def test_a_complete_download_is_fetched_once(tmp_path, server):
     assert os.path.basename(path) == "m.onnx"
     assert _files(tmp_path) == ["m.onnx"]
     assert len(server.requests) == 1
+
+
+@pytest.mark.xfail(strict=True, reason="an empty file passes for a cached model")
+def test_an_empty_cached_file_is_downloaded_again(tmp_path, server):
+    path = download_url(server.url, str(tmp_path))
+    open(path, "wb").close()  # what a cut connection left when the response went straight to the path
+    with open(download_url(server.url, str(tmp_path)), "rb") as f:
+        assert f.read() == PAYLOAD
