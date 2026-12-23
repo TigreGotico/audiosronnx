@@ -30,14 +30,13 @@ Reference
 """
 from __future__ import annotations
 
-import os
 from typing import List, Optional
 
 import numpy as np
 
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx.base import EngineEntry, SRModel, register_engine
-from audiosronnx.resolver import resolve
+from audiosronnx.session import ModelFiles
 
 _HF_REPO = "OpenVoiceOS-Model-Exports/sidon"
 _HF_REVISION: Optional[str] = "289a72a48d9e39c4efc3cf79fb3cd05178090292"
@@ -135,15 +134,16 @@ class SidonAdapter(SRModel):
         providers: Optional[List[str]] = None,
         cache_dir: Optional[str] = None,
         revision: Optional[str] = None,
+        num_threads: Optional[int] = None,
         fe_path: Optional[str] = None,
         decoder_path: Optional[str] = None,
         chunk_samples: int = _CHUNK,
         **cfg,
     ):
         super().__init__(**cfg)
-        self._providers = providers
-        self._cache_dir = cache_dir
-        self._revision = revision or _HF_REVISION
+        self._files = ModelFiles(
+            _HF_REPO, revision or _HF_REVISION,
+            providers, cache_dir, num_threads)
         self._fe_path = fe_path
         self._decoder_path = decoder_path
         # Window length (16 kHz samples) fed to the feature extractor per step. The w2v-BERT
@@ -154,21 +154,10 @@ class SidonAdapter(SRModel):
         self._dec = None
 
     def _ensure_models(self) -> None:
-        if self._fe is not None:
-            return
-        import onnxruntime as ort
-
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = os.cpu_count() or 4
-        providers = self._providers or ["CPUExecutionProvider"]
-
-        def _sess(explicit, name):
-            path = explicit or resolve(
-                name, hf_repo=_HF_REPO, revision=self._revision, cache_dir=self._cache_dir)
-            return ort.InferenceSession(path, sess_options=opts, providers=providers)
-
-        self._fe = _sess(self._fe_path, _FE)
-        self._dec = _sess(self._decoder_path, _DEC)
+        with self._files.lock:
+            if self._fe is None:
+                self._fe, self._dec = (self._files.session(_FE, self._fe_path),
+                                       self._files.session(_DEC, self._decoder_path))
 
     def _upscale_array(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:
         self._ensure_models()

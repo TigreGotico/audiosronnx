@@ -81,8 +81,10 @@ These are what the shipped engines do, and what makes them predictable:
   say what you return.
 - **Load lazily.** Build the session on first use, not in `__init__`, so listing engines
   stays cheap.
-- **Resolve weights through `audiosronnx.resolver.resolve`**, pinned by revision, so
-  downloads are cached and reproducible.
+- **Get files and sessions from `audiosronnx.session.ModelFiles`.** It pins the revision,
+  applies the providers and the thread count, and has the lock for the first load.
+- **Accept `num_threads`.** The loaders pass it to each engine. An engine that passes
+  `**cfg` to the base class takes it without more code.
 - **Survive degenerate input.** Empty, single-sample and silent input must
   return finite output of the contracted length rather than raising. The base class
   refuses NaN and infinite samples before the engine gets them.

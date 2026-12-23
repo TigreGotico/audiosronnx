@@ -39,14 +39,13 @@ Reference
 """
 from __future__ import annotations
 
-import os
 from typing import List, Optional
 
 import numpy as np
 
 from audiosronnx._stft import istft, stft
 from audiosronnx.base import EngineEntry, SRModel, register_engine
-from audiosronnx.resolver import resolve
+from audiosronnx.session import ModelFiles
 
 _HF_REPO = "OpenVoiceOS-Model-Exports/flowhigh"
 _HF_REVISION: Optional[str] = "0e9984c96ee5e61188c4506ebb4743e061c557cb"
@@ -149,6 +148,7 @@ class FLowHighAdapter(SRModel):
         providers: Optional[List[str]] = None,
         cache_dir: Optional[str] = None,
         revision: Optional[str] = None,
+        num_threads: Optional[int] = None,
         flow_path: Optional[str] = None,
         vocoder_path: Optional[str] = None,
         **cfg,
@@ -159,30 +159,19 @@ class FLowHighAdapter(SRModel):
         self._steps = int(steps)
         self._seed = seed
         self._merge = bool(merge)
-        self._providers = providers
-        self._cache_dir = cache_dir
-        self._revision = revision if revision is not None else _HF_REVISION
+        self._files = ModelFiles(
+            _HF_REPO, revision if revision is not None else _HF_REVISION,
+            providers, cache_dir, num_threads)
         self._flow_path = flow_path
         self._vocoder_path = vocoder_path
         self._flow = None
         self._voc = None
 
     def _ensure_models(self) -> None:
-        if self._flow is not None:
-            return
-        import onnxruntime as ort
-
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = os.cpu_count() or 4
-        providers = self._providers or ["CPUExecutionProvider"]
-
-        def _sess(explicit, name):
-            path = explicit or resolve(
-                name, hf_repo=_HF_REPO, revision=self._revision, cache_dir=self._cache_dir)
-            return ort.InferenceSession(path, sess_options=opts, providers=providers)
-
-        self._flow = _sess(self._flow_path, _FLOW)
-        self._voc = _sess(self._vocoder_path, _VOCODER)
+        with self._files.lock:
+            if self._flow is None:
+                self._flow, self._voc = (self._files.session(_FLOW, self._flow_path),
+                                         self._files.session(_VOCODER, self._vocoder_path))
 
     def _integrate(self, cond: np.ndarray) -> np.ndarray:
         """Euler-integrate the velocity field from ``cond + eps`` over ``[0, 1]``."""

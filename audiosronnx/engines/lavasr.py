@@ -22,14 +22,13 @@ References
 from __future__ import annotations
 
 import math
-import os
 from typing import List, Optional
 
 import numpy as np
 
 from audiosronnx._bandwidth import measured_bandwidth
 from audiosronnx.base import EngineEntry, SRModel, register_engine
-from audiosronnx.resolver import resolve
+from audiosronnx.session import ModelFiles
 
 _HF_REPO = "OpenVoiceOS-Model-Exports/lavasr"
 _HF_REVISION = "b3df8a262cf44e59bf84a40b7084f4479ca566b4"
@@ -78,14 +77,15 @@ class LavaSRAdapter(SRModel):
         providers: Optional[List[str]] = None,
         cache_dir: Optional[str] = None,
         revision: Optional[str] = None,
+        num_threads: Optional[int] = None,
         **cfg,
     ):
         super().__init__(**cfg)
         self._denoise = bool(denoise)
         self._cutoff_hz = cutoff_hz
-        self._providers = providers
-        self._cache_dir = cache_dir
-        self._revision = revision or _HF_REVISION
+        self._files = ModelFiles(
+            _HF_REPO, revision or _HF_REVISION,
+            providers, cache_dir, num_threads)
         self._backbone = None
         self._head = None
         self._denoiser = None
@@ -93,24 +93,12 @@ class LavaSRAdapter(SRModel):
 
     # ------------------------------------------------------------------ #
     def _ensure_models(self) -> None:
-        if self._backbone is not None:
-            return
-        import onnxruntime as ort
-
-        providers = self._providers or ["CPUExecutionProvider"]
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = os.cpu_count() or 4
-
-        def _sess(fname: str):
-            path = resolve(
-                fname, hf_repo=_HF_REPO, revision=self._revision, cache_dir=self._cache_dir
-            )
-            return ort.InferenceSession(path, sess_options=opts, providers=providers)
-
-        self._backbone = _sess(_BACKBONE)
-        self._head = _sess(_SPEC_HEAD)
-        if self._denoise:
-            self._denoiser = _sess(_DENOISER)
+        with self._files.lock:
+            if self._backbone is None:
+                if self._denoise:
+                    self._denoiser = self._files.session(_DENOISER)
+                self._backbone, self._head = (self._files.session(_BACKBONE),
+                                              self._files.session(_SPEC_HEAD))
 
     # ------------------------------------------------------------------ #
     def _upscale_array(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:

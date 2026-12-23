@@ -27,6 +27,7 @@ audiosronnx upscale-dir clips_in/ clips_out/ --engine apbwe
 | `--engine` | all | engine alias (default `lavasr`) |
 | `--denoise` | lavasr | run its internal UL-UNAS denoiser first |
 | `--precision` | callenhancer | `fp32` (default) or `int8` |
+| `--threads` | all | ONNX Runtime threads, 1 or more. See [Threads](api.md#threads) |
 
 ## Denoising
 
@@ -41,6 +42,7 @@ audiosronnx denoise-dir clips_in/ clips_out/ --engine gtcrn
 |------|---------|
 | `--engine` | denoise engine alias (default `dpdfnet`) |
 | `--model` | engine-specific checkpoint, e.g. `dpdfnet8`, `vb` |
+| `--threads` | ONNX Runtime threads, 1 or more. See [Threads](api.md#threads) |
 
 An option or a `--model` value that the engine does not take is a usage error, with exit
 code 2.

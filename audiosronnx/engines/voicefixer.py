@@ -32,7 +32,6 @@ Reference
 """
 from __future__ import annotations
 
-import os
 from typing import List, Optional
 
 import numpy as np
@@ -40,7 +39,7 @@ import numpy as np
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx._stft import istft, stft
 from audiosronnx.base import Denoiser, EngineEntry, register_engine
-from audiosronnx.resolver import resolve
+from audiosronnx.session import ModelFiles
 
 _HF_REPO = "OpenVoiceOS-Model-Exports/voicefixer"
 _HF_REVISION: Optional[str] = "aa259fa578b9d5f4c76fda3cd967f73542b0e15b"
@@ -77,15 +76,16 @@ class VoiceFixerAdapter(Denoiser):
         providers: Optional[List[str]] = None,
         cache_dir: Optional[str] = None,
         revision: Optional[str] = None,
+        num_threads: Optional[int] = None,
         analysis_path: Optional[str] = None,
         vocoder_path: Optional[str] = None,
         mel_filters_path: Optional[str] = None,
         **cfg,
     ):
         super().__init__(**cfg)
-        self._providers = providers
-        self._cache_dir = cache_dir
-        self._revision = revision if revision is not None else _HF_REVISION
+        self._files = ModelFiles(
+            _HF_REPO, revision if revision is not None else _HF_REVISION,
+            providers, cache_dir, num_threads)
         self._analysis_path = analysis_path
         self._vocoder_path = vocoder_path
         self._mel_filters_path = mel_filters_path
@@ -94,23 +94,12 @@ class VoiceFixerAdapter(Denoiser):
         self._mel_fb: Optional[np.ndarray] = None
 
     def _ensure_models(self) -> None:
-        if self._analysis is not None:
-            return
-        import onnxruntime as ort
-
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = os.cpu_count() or 4
-        providers = self._providers or ["CPUExecutionProvider"]
-
-        def _fetch(explicit, name):
-            return explicit or resolve(
-                name, hf_repo=_HF_REPO, revision=self._revision, cache_dir=self._cache_dir)
-
-        self._analysis = ort.InferenceSession(
-            _fetch(self._analysis_path, _ANALYSIS), sess_options=opts, providers=providers)
-        self._vocoder = ort.InferenceSession(
-            _fetch(self._vocoder_path, _VOCODER), sess_options=opts, providers=providers)
-        self._mel_fb = np.load(_fetch(self._mel_filters_path, _MEL_FILTERS))  # [1025, 128]
+        with self._files.lock:
+            if self._analysis is None:
+                self._analysis, self._vocoder, self._mel_fb = (
+                    self._files.session(_ANALYSIS, self._analysis_path),
+                    self._files.session(_VOCODER, self._vocoder_path),
+                    np.load(self._files.path(_MEL_FILTERS, self._mel_filters_path)))
 
     def _log_mel(self, wave: np.ndarray) -> np.ndarray:
         """Magnitude STFT projected onto the htk mel filterbank -> ``[1, 1, T, 128]``."""

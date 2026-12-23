@@ -13,7 +13,7 @@ methods; the array form is the primitive and the others are built on it.
 ## Bandwidth extension
 
 ```python
-load_sr(engine="lavasr", *, providers=None, cache_dir=None, revision=None, **engine_kwargs) -> SRModel
+load_sr(engine="lavasr", *, providers=None, cache_dir=None, revision=None, num_threads=None, **engine_kwargs) -> SRModel
 ```
 
 | Argument | Meaning |
@@ -22,6 +22,7 @@ load_sr(engine="lavasr", *, providers=None, cache_dir=None, revision=None, **eng
 | `providers` | onnxruntime execution providers (default `["CPUExecutionProvider"]`) |
 | `cache_dir` | override the model download cache |
 | `revision` | pin a different HuggingFace revision |
+| `num_threads` | ONNX Runtime threads of each session. See [Threads](#threads) |
 | `**engine_kwargs` | forwarded to the adapter, e.g. `denoise=True`, `precision="int8"` |
 
 A keyword that the engine does not take raises `TypeError`. A custom engine that takes its
@@ -42,7 +43,7 @@ required for arrays and raw PCM bytes, and ignored for paths and WAV bytes.
 ## Denoising
 
 ```python
-load_denoise(engine="dpdfnet", *, providers=None, cache_dir=None, revision=None, **engine_kwargs) -> Denoiser
+load_denoise(engine="dpdfnet", *, providers=None, cache_dir=None, revision=None, num_threads=None, **engine_kwargs) -> Denoiser
 ```
 
 Same arguments. Passing a bandwidth-extension alias raises `ValueError`.
@@ -69,7 +70,7 @@ clean, rate = load_denoise("gtcrn").denoise("input_48k.wav")   # rate == 16000
 ## Separation
 
 ```python
-load_separate(engine="mossformer2ss", *, providers=None, cache_dir=None, revision=None, **engine_kwargs) -> Separator
+load_separate(engine="mossformer2ss", *, providers=None, cache_dir=None, revision=None, num_threads=None, **engine_kwargs) -> Separator
 main_voice(sources, rate, enrollment=None, embedder="titanet-large") -> np.ndarray
 mute_other_voices(audio, rate, diarizer=None, *, main_threshold=0.5, other_threshold=0.3,
                   join_gap=0.3, min_piece=0.5, trim=0.1) -> (np.ndarray, [(start, end), ...])
@@ -81,6 +82,23 @@ mute_other_voices(audio, rate, diarizer=None, *, main_threshold=0.5, other_thres
 | `sample_rate` | the engine's native rate |
 
 See [separation.md](separation.md).
+
+## Threads
+
+`num_threads` sets the intra-op thread count of each ONNX Runtime session of the engine.
+The default is `None`, and each engine then uses this count:
+
+| Engine | Threads by default |
+|--------|--------------------|
+| `deepfilternet` | ONNX Runtime selects the count |
+| `voiceisolator`, `release` and `agent` models | 1 |
+| `voiceisolator`, `large` and `large-agent` models | the CPU count |
+| all other engines | the CPU count |
+
+A value less than 1 raises `ValueError`.
+
+An engine loads its sessions at the first call, and `deepfilternet` loads them in the
+constructor. Threads that share one engine load each session one time.
 
 ## Registry
 

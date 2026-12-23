@@ -16,14 +16,6 @@ from audiosronnx import ENGINE_REGISTRY, cli, load_denoise, load_separate, load_
 _META = {"state_size": "4", "erb_norm_state_size": "2", "spec_norm_state_size": "2",
          "erb_norm_init": "0,0", "spec_norm_init": "0,0"}
 _ENGINES = sorted(ENGINE_REGISTRY)
-_NO_LOCK = pytest.mark.xfail(strict=True, reason="the first load has no lock")
-_NO_OPTION = pytest.mark.xfail(strict=True, reason="no num_threads option")
-
-
-def _marked(names, mark, passes):
-    return [n if n == passes else pytest.param(n, marks=mark) for n in names]
-
-
 _LOADERS = {"sr": load_sr, "denoise": load_denoise, "enhance": load_denoise,
             "separate": load_separate}
 
@@ -67,8 +59,7 @@ def _load(name, **kwargs):
         engine._ensure_models()
 
 
-@pytest.mark.parametrize("name", _marked(
-    [n for n in _ENGINES if n != "deepfilternet"], _NO_LOCK, "dpdfnet"))
+@pytest.mark.parametrize("name", [n for n in _ENGINES if n != "deepfilternet"])
 def test_two_threads_make_each_session_once(sessions, name):
     engine = _engine(name)
     start = threading.Barrier(2)
@@ -86,7 +77,7 @@ def test_two_threads_make_each_session_once(sessions, name):
     assert counts and set(counts.values()) == {1}
 
 
-@pytest.mark.parametrize("name", _marked(_ENGINES, _NO_OPTION, "voiceisolator"))
+@pytest.mark.parametrize("name", _ENGINES)
 def test_num_threads_reaches_every_session(sessions, name):
     _load(name, num_threads=3)
     assert sessions
@@ -104,7 +95,6 @@ def test_default_thread_count(sessions, monkeypatch, name):
     assert threads == {expected}
 
 
-@_NO_OPTION
 @pytest.mark.parametrize("name", _ENGINES)
 @pytest.mark.parametrize("bad", [0, -1])
 def test_thread_count_under_one_is_refused(sessions, name, bad):
@@ -113,7 +103,6 @@ def test_thread_count_under_one_is_refused(sessions, name, bad):
     assert not sessions
 
 
-@_NO_OPTION
 @pytest.mark.parametrize("command, loader, engine", [
     ("upscale", "load_sr", "lavasr"),
     ("upscale-dir", "load_sr", "novasr"),
@@ -133,7 +122,6 @@ def test_cli_threads_flag(monkeypatch, command, loader, engine):
     assert loaded.value.args[0]["num_threads"] == 2
 
 
-@_NO_OPTION
 def test_cli_refuses_zero_threads(sessions, capsys):
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["denoise", "in", "out", "--engine", "gtcrn", "--threads", "0"])

@@ -97,20 +97,10 @@ class _SizeProbe:
             return p
 
         _resolver.resolve = wrapped
-        # engines import resolve by name, so patch their module bindings too
-        import audiosronnx.engines as eng_pkg
-
-        self._patched = []
-        for mod in list(vars(eng_pkg).values()):
-            if hasattr(mod, "resolve") and getattr(mod, "resolve") is self._orig:
-                mod.resolve = wrapped
-                self._patched.append(mod)
         return self
 
     def __exit__(self, *exc):
         _resolver.resolve = self._orig
-        for mod in getattr(self, "_patched", []):
-            mod.resolve = self._orig
 
     def total_bytes(self) -> Optional[int]:
         total = 0

@@ -114,6 +114,8 @@ def _engine_kwargs(args) -> dict:
         kw["denoise"] = True
     if getattr(args, "precision", None):
         kw["precision"] = args.precision
+    if args.threads is not None:
+        kw["num_threads"] = args.threads
     return kw
 
 
@@ -122,7 +124,14 @@ def _denoise_kwargs(args) -> dict:
     kw = {}
     if getattr(args, "model", None):
         kw["model"] = args.model
+    if args.threads is not None:
+        kw["num_threads"] = args.threads
     return kw
+
+
+def _add_threads_arg(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--threads", type=int, default=None,
+                        help="ONNX Runtime threads (default: per engine)")
 
 
 def _add_denoise_args(parser: argparse.ArgumentParser) -> None:
@@ -131,6 +140,7 @@ def _add_denoise_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--model", default=None,
                         help="engine-specific checkpoint, e.g. dpdfnet8 or vb (default for "
                              "dpdfnet: from the input rate and bandwidth)")
+    _add_threads_arg(parser)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -150,6 +160,7 @@ def build_parser() -> argparse.ArgumentParser:
     pu.add_argument("--denoise", action="store_true", help="LavaSR: run the denoiser")
     pu.add_argument("--precision", choices=("fp32", "int8"), default=None,
                     help="CallEnhancer: feature-extractor precision")
+    _add_threads_arg(pu)
     pu.set_defaults(func=_cmd_upscale)
 
     pd = sub.add_parser("upscale-dir", help="upscale every file in a directory")
@@ -159,6 +170,7 @@ def build_parser() -> argparse.ArgumentParser:
     pd.add_argument("--denoise", action="store_true", help="LavaSR: run the denoiser")
     pd.add_argument("--precision", choices=("fp32", "int8"), default=None,
                     help="CallEnhancer: feature-extractor precision")
+    _add_threads_arg(pd)
     pd.set_defaults(func=_cmd_upscale_dir)
 
     dn = sub.add_parser("denoise", help="remove background noise from one file")
