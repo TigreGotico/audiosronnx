@@ -1,5 +1,7 @@
 """Every engine loads its sessions once and passes its thread count, without a model."""
+import copy
 import json
+import pickle
 import sys
 import threading
 import time
@@ -11,11 +13,20 @@ import numpy as np
 import onnxruntime
 import pytest
 
-from audiosronnx import ENGINE_REGISTRY, cli, load_denoise, load_separate, load_sr
+from audiosronnx import (
+    ENGINE_REGISTRY,
+    EngineEntry,
+    SRModel,
+    cli,
+    load_denoise,
+    load_separate,
+    load_sr,
+)
 
 _META = {"state_size": "4", "erb_norm_state_size": "2", "spec_norm_state_size": "2",
          "erb_norm_init": "0,0", "spec_norm_init": "0,0"}
 _ENGINES = sorted(ENGINE_REGISTRY)
+_LAZY = [n for n in _ENGINES if n != "deepfilternet"]  # it loads in the constructor
 _LOADERS = {"sr": load_sr, "denoise": load_denoise, "enhance": load_denoise,
             "separate": load_separate}
 
@@ -59,7 +70,7 @@ def _load(name, **kwargs):
         engine._ensure_models()
 
 
-@pytest.mark.parametrize("name", [n for n in _ENGINES if n != "deepfilternet"])
+@pytest.mark.parametrize("name", _LAZY)
 def test_two_threads_make_each_session_once(sessions, name):
     engine = _engine(name)
     start = threading.Barrier(2)
@@ -75,6 +86,37 @@ def test_two_threads_make_each_session_once(sessions, name):
         thread.join()
     counts = Counter(path for path, _, _ in sessions)
     assert counts and set(counts.values()) == {1}
+
+
+@pytest.mark.parametrize("name", _LAZY)
+def test_a_failed_load_is_made_again_in_full(sessions, monkeypatch, name):
+    _load(name)
+    graphs = sorted(path for path, _, _ in sessions)
+    sessions.clear()
+    engine = _engine(name)
+    works = onnxruntime.InferenceSession
+
+    def last_graph_fails(path, **kwargs):
+        if len(sessions) == len(graphs) - 1:
+            raise RuntimeError("broken graph")
+        return works(path, **kwargs)
+
+    monkeypatch.setattr(onnxruntime, "InferenceSession", last_graph_fails)
+    with pytest.raises(RuntimeError):
+        engine._ensure_models()
+    monkeypatch.setattr(onnxruntime, "InferenceSession", works)
+    sessions.clear()
+    engine._ensure_models()
+    assert sorted(path for path, _, _ in sessions) == graphs
+
+
+@pytest.mark.xfail(strict=True, reason="the lock cannot be pickled")
+@pytest.mark.parametrize("name", _LAZY)
+def test_engine_can_be_copied_before_the_first_use(sessions, name):
+    engine = _engine(name, num_threads=3)
+    for clone in (pickle.loads(pickle.dumps(engine)), copy.deepcopy(engine)):
+        clone._ensure_models()
+    assert {options.intra_op_num_threads for _, options, _ in sessions} == {3}
 
 
 @pytest.mark.parametrize("name", _ENGINES)
@@ -127,3 +169,41 @@ def test_cli_refuses_zero_threads(sessions, capsys):
         cli.main(["denoise", "in", "out", "--engine", "gtcrn", "--threads", "0"])
     assert exit_info.value.code == 2
     assert "num_threads must be 1 or more" in capsys.readouterr().err
+
+
+class _NoOption(SRModel):
+    """A third-party engine that does not know ``num_threads``."""
+
+    def __init__(self, *, providers=None, cache_dir=None, revision=None):
+        pass
+
+    def _upscale_array(self, audio, sample_rate):
+        return audio
+
+
+class _NoOptionWithKwargs(_NoOption):
+    def __init__(self, **cfg):
+        SRModel.__init__(self, **cfg)
+
+
+@pytest.fixture(params=[_NoOption, _NoOptionWithKwargs])
+def custom(monkeypatch, request):
+    monkeypatch.setitem(ENGINE_REGISTRY, "custom",
+                        EngineEntry(alias="custom", adapter_class=request.param, kind="sr"))
+
+
+def test_custom_engine_loads_without_a_thread_count(custom, request):
+    if ENGINE_REGISTRY["custom"].adapter_class is _NoOption:
+        request.applymarker(pytest.mark.xfail(strict=True, reason="load_* passes num_threads"))
+    load_sr("custom")
+
+
+def test_custom_engine_refuses_a_thread_count(custom, capsys, request):
+    if ENGINE_REGISTRY["custom"].adapter_class is _NoOptionWithKwargs:
+        request.applymarker(pytest.mark.xfail(strict=True, reason="the value is dropped"))
+    with pytest.raises(TypeError, match="num_threads"):
+        load_sr("custom", num_threads=2)
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["upscale", "in", "out", "--engine", "custom", "--threads", "2"])
+    assert exit_info.value.code == 2
+    assert "num_threads" in capsys.readouterr().err
