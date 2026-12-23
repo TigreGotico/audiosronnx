@@ -1,7 +1,8 @@
 """Write ``lavasr_upstream.npz``: what upstream computes for one excerpt, from its own code.
 
-It needs torch, torchaudio, soundfile, ``ysharma3501/LavaSR`` at 33ac040 and its vocos fork
-``langtech-bsc/vocos`` at 451e522, and the weights of ``YatharthS/LavaSR`` at b98dc8b::
+It needs torch 2.16.0 and torchaudio 2.11.1 (CPU builds), soundfile, ``ysharma3501/LavaSR`` at
+33ac040, its vocos fork ``langtech-bsc/vocos`` at 451e522, and the weights of
+``YatharthS/LavaSR`` at b98dc8b::
 
     python test/fixtures/make_lavasr_upstream.py WEIGHTS_DIR
 """

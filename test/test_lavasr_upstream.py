@@ -42,7 +42,19 @@ def test_the_denoiser_frames_as_upstream(upstream):
     model._denoiser = _session(lambda _, feeds: chunks.append(feeds["x"].copy()) or [feeds["x"]])
     model._run_denoiser(upstream["wave16"])
 
-    # the first chunk holds the first 63 frames: [1, (real, imag), T, F]
-    frames = chunks[0].shape[2]
-    spec = (chunks[0][0, 0] + 1j * chunks[0][0, 1]).T
-    np.testing.assert_allclose(spec, upstream["denoiser_spec"][:, :frames], atol=1e-3)
+    # chunks of 63 frames start every 31: [1, (real, imag), T, F]
+    seen = np.concatenate([chunks[0], chunks[1][:, :, 32:34]], axis=2)
+    spec = (seen[0, 0] + 1j * seen[0, 1]).T
+    np.testing.assert_allclose(spec, upstream["denoiser_spec"], atol=1e-3)
+
+
+@pytest.mark.parametrize("size", [16384, 16284])
+def test_the_denoiser_inverts_its_frames_to_the_end_of_the_clip(upstream, size):
+    model = LavaSRAdapter(denoise=True)
+    model._denoiser = _session(lambda _, feeds: [feeds["x"]])
+    x = upstream["wave16"][:size]
+    out = model._run_denoiser(x)
+
+    assert out.shape == x.shape
+    # The first 512 samples stay out: the chunk window is zero at frame 0.
+    np.testing.assert_allclose(out[512:], x[512:], atol=1e-6)
