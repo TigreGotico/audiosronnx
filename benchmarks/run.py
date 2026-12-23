@@ -8,8 +8,9 @@ times and the peak memory are those of the engine.
 The committed manifests name the clips. A manifest that is made again can differ,
 because numpy does not promise the same ``Generator`` stream in a later version.
 
-``load_s`` is the time to load the engine and to process one second of noise. On a cold
-model cache it holds the download.
+A first load processes one second of noise: it fills the model cache, and a broken engine
+stops the run there. ``load_s`` is the time of a second load, to the point where the model
+sessions exist. It holds no download, and the operating system file cache is warm.
 """
 from __future__ import annotations
 
@@ -85,13 +86,16 @@ class _SizeProbe:
 
 
 def _load(engine: str, condition: str, threads: Optional[int]) -> Callable:
-    """``call(audio, rate) -> (outputs, rate)`` of an engine."""
+    """``call(audio, rate) -> (outputs, rate)`` of an engine with its model sessions made."""
     if engine == "input":
         copies = 2 if condition == "sep0db" else 1
         return lambda audio, sr: ([audio] * copies, sr)
     kind = ENGINE_REGISTRY[engine].kind
     loader, method = _LOADERS[kind]
-    run_clip = getattr(loader(engine, num_threads=threads, **_BOARD_KWARGS.get(engine, {})), method)
+    model = loader(engine, num_threads=threads, **_BOARD_KWARGS.get(engine, {}))
+    if hasattr(model, "_ensure_models"):  # deepfilternet makes its sessions in the constructor
+        model._ensure_models()
+    run_clip = getattr(model, method)
 
     def call(audio, sr):
         output, rate = run_clip(audio, sr)
@@ -148,10 +152,11 @@ def run(engine: str, condition: str, out_dir: Path = OUT_DIR, *, limit: Optional
     rate = {"sr8k": 8000, "sr16k": 16000}.get(condition, 16000 if set_name == "voicebank" else 48000)
     noise = (0.1 * np.random.default_rng(0).standard_normal(rate)).astype(np.float32)
     with _SizeProbe() as probe:
-        start = clock()
-        call = _load(engine, condition, threads)
-        call(noise, rate)  # sessions are made on first use; a broken engine stops here
-        load_s = clock() - start
+        _load(engine, condition, threads)(noise, rate)  # fills the model cache; a broken engine stops here
+    start = clock()
+    call = _load(engine, condition, threads)
+    load_s = clock() - start
+    call(noise, rate)  # so that the first clip does not pay for the warm-up
 
     header = {"engine": engine, "condition": condition, "set": set_name, "dataset": manifest["dataset"],
               "revision": manifest["revision"], "seed": manifest["seed"], "threads": threads,

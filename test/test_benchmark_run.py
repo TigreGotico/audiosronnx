@@ -57,6 +57,41 @@ def test_a_run_writes_a_header_and_the_clips_in_order(bench, tmp_path):
     assert rows[0]["proc_s"] == 0.5 and rows[0]["load_s"] == 0.5 and rows[0]["cpu"] == "cpu A"
 
 
+def test_load_s_holds_no_download_and_no_warm_up(bench, monkeypatch, tmp_path):
+    now, loads = [0.0], []
+
+    def load(engine, condition, threads):
+        now[0] += 2.0 if loads else 100.0  # only the first load downloads
+        loads.append(engine)
+
+        def call(audio, sr):
+            now[0] += 7.0
+            return [audio], sr
+
+        return call
+
+    monkeypatch.setattr(run, "_load", load)
+    path = run.run("gtcrn", "noisy", tmp_path, clock=lambda: now[0], peak_mb=lambda: 1.0,
+                   scorer=lambda *a: ({"m": 0.0}, {}))
+    _, rows = results.read(path)
+    assert (rows[0]["load_s"], rows[0]["proc_s"]) == (2.0, 7.0)
+
+
+def test_load_makes_the_model_sessions(monkeypatch):
+    made = []
+
+    class Model:
+        def _ensure_models(self):
+            made.append(True)
+
+        def denoise(self, audio, sr):
+            return audio, sr
+
+    monkeypatch.setitem(run._LOADERS, "denoise", (lambda engine, **kwargs: Model(), "denoise"))
+    run._load("gtcrn", "noisy", 2)
+    assert made == [True]
+
+
 def test_a_cut_last_line_is_scored_again(bench, tmp_path):
     full = bench(tmp_path / "full").read_bytes()
     path = bench(tmp_path / "cut")
@@ -64,8 +99,8 @@ def test_a_cut_last_line_is_scored_again(bench, tmp_path):
     path.write_bytes(b"".join(lines[:4]) + lines[4][:20])
     bench.calls.clear()
     assert bench(tmp_path / "cut").read_bytes() == full
-    # one warm-up call and the four clips that the file did not hold
-    assert len(bench.calls) == 5
+    # two warm-up calls and the four clips that the file did not hold
+    assert len(bench.calls) == 6
 
 
 def test_a_run_does_not_resume_another_run(bench, tmp_path):
@@ -89,7 +124,7 @@ def test_parts_of_different_runs_do_not_merge(bench, tmp_path):
 
 
 def test_a_failed_clip_stays_in_the_file_with_its_reason(bench, tmp_path):
-    bench.failing.add(2)  # call 0 is the warm-up
+    bench.failing.add(3)  # calls 0 and 1 are warm-ups
     _, rows = results.read(bench(tmp_path))
     bad = [r for r in rows if r["errors"]]
     assert [r["id"] for r in bad] == ["p1_001"]
