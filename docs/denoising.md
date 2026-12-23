@@ -265,7 +265,8 @@ additive complex residual, so it corrects phase rather than reusing it.
 
 MossFormer's group attention captures the traced sequence length in a reshape, so the graph
 takes a fixed **401-frame** window (~2.5 s) and the adapter slides it with a crossfaded
-overlap. Upstream's own decode segments long audio for the same reason.
+overlap. The last window ends at the end of the clip, so it is a full window. Upstream's own
+decode segments long audio for the same reason.
 
 ## voicefixer
 
@@ -284,7 +285,24 @@ as an acoustic-model target, but not a faithful recovery of what was there. That
 SNR against a clean reference is the wrong yardstick for it, so the board scores it on the
 compound-degradation table above.
 
-It has two graphs, and it works over a fixed 5 s window that the adapter slides. It is checked against upstream on real speech.
+It has two graphs, and it works over a fixed 5 s window that the adapter slides. The
+last window ends at the end of the clip, rounded up to a whole mel hop of 441 samples, so
+that all windows share one frame grid. It is checked against upstream on real speech.
+
+Two things follow upstream or differ from it:
+
+- The STFT magnitude has the floor of upstream, 1e-4. This matters for silence and for the
+  empty band of narrowband speech.
+- The vocoder is about half of the STFT window late against the input. The adapter drops the
+  first 1024 samples of its output. Upstream drops half of the excess length, 882 to 1323
+  samples by the clip length. For a clip of 5.000 s it drops 1323, so its output is
+  299 samples early against this one. A fixed cut does not change with the length.
+
+A clip shorter than 5 s is padded with zeros, because the graph has a fixed window.
+Upstream runs it at its real length, so a short clip matches upstream less well. On one
+speech clip, with the two cuts lined up, the SNR against the output of upstream is 25 dB
+for a 5 s clip, 9.3 dB for 3 s and 3.2 dB for 2 s. The lag against the input is also a
+measurement on one clip: within 45 samples in the bands up to 4 kHz.
 
 ## unipase
 
@@ -343,8 +361,8 @@ upstream at the true length of a clip. A clip longer than 10 s is normalised win
 the whole file.
 
 Demucs bakes its padding arithmetic into the trace, so the graphs take a fixed **10 s
-window** and the adapter slides that window with a crossfaded overlap. The export compares
-each of the three graphs with torch on windows of 10 s.
+window** and the adapter slides that window with a crossfaded overlap. The last window ends
+at the end of the clip. The export compares each of the three graphs with torch on windows of 10 s.
 
 ## voiceisolator
 
@@ -458,9 +476,12 @@ publishes. Upstream's realtime model and Voice Isolator v1.5 are not included.
 
 ## deepfilternet
 
-DeepFilterNet3 (Schröter et al.): an ERB-band gain mask followed by *deep filtering* — a
-short complex FIR filter per low-frequency bin across neighbouring frames, recovering
-detail a real-valued mask cannot.
+DeepFilterNet3 (Schröter et al.): an ERB-band gain mask, and *deep filtering* — a short
+complex FIR filter per low-frequency bin of the noisy spectrum across neighbouring frames,
+recovering detail a real-valued mask cannot. The filter gives the low 96 bins and the mask
+gives the bins above them.
+
+The output is 48 kHz audio that is aligned with the input and has the same duration.
 
 It runs as three ONNX graphs, and its STFT/ERB analysis and synthesis come from the `libdf`
 Rust wheel:

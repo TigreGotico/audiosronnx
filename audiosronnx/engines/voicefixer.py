@@ -9,7 +9,7 @@ Two graphs, the same shape as :mod:`~audiosronnx.engines.sidon` — a predictor 
 neural vocoder::
 
     analysis : mel_orig[1, 1, 501, 128]  ->  mel[1, 1, 501, 128]
-    vocoder  : mel[1, 1, 501, 128]       ->  wav[1, 1, 501*441]
+    vocoder  : mel[1, 1, 501, 128]       ->  wav[1, 1, (501 + 5)*441]
 
 The STFT (n_fft 2048, hop 441), the mel projection and the ``10**clip(x, max=5)`` log
 inverse all run in numpy here, so nothing pulls torch at inference.
@@ -17,6 +17,16 @@ inverse all run in numpy here, so nothing pulls torch at inference.
 Being generative, it *resynthesises* speech rather than filtering it. Treat the result as
 enhanced-real: good to listen to and reasonable as an acoustic-model target, but the detail
 it restores is invented, not recovered.
+
+Against upstream
+----------------
+The vocoder output is about 1000 samples late against the input, measured on one speech
+clip. This adapter drops the first 1024 samples, half of the STFT window. A vocoder made
+for frames without centring would have this delay, but the upstream code does not confirm
+that cause. Upstream drops half of the excess length, 882 to 1323 samples by the clip
+length, so its output starts at a different place for different lengths. A fixed cut does
+not. As upstream does, the adapter floors the STFT magnitude at 1e-4. A clip shorter than
+the window is padded with zeros, which upstream does not do.
 
 Fixed window
 ------------
@@ -39,6 +49,7 @@ import numpy as np
 
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx._stft import istft, stft
+from audiosronnx._windows import crossfade_windows
 from audiosronnx.base import Denoiser, EngineEntry, register_engine
 from audiosronnx.resolver import resolve
 
@@ -56,6 +67,8 @@ _FRAMES = 501                 # the window the analysis graph was traced at
 _OVERLAP_FRAMES = 100         # crossfade between windows
 _WINDOW_SAMPLES = _FRAMES * _HOP
 _LOG_CLIP = 5.0               # upstream clips the log-mel before 10**x
+_MIN_MAGNITUDE = 1e-4         # upstream floors the STFT power at 1e-8
+_DELAY = _N_FFT // 2          # samples by which the vocoder is late
 
 
 class VoiceFixerAdapter(Denoiser):
@@ -116,7 +129,7 @@ class VoiceFixerAdapter(Denoiser):
         """Magnitude STFT projected onto the htk mel filterbank -> ``[1, 1, T, 128]``."""
         spec = stft(np.asarray(wave, dtype=np.float64), n_fft=_N_FFT, hop_size=_HOP,
                     win_size=_N_FFT, center=True)                     # [F, T]
-        mag = np.abs(spec).T                                          # [T, F]
+        mag = np.maximum(np.abs(spec), _MIN_MAGNITUDE).T              # [T, F]
         return (mag @ self._mel_fb)[None, None]                       # [1, 1, T, mels]
 
     def _restore_window(self, wave: np.ndarray) -> np.ndarray:
@@ -132,7 +145,7 @@ class VoiceFixerAdapter(Denoiser):
         # upstream's from_log: 10 ** clip(x, max=5)
         decompressed = np.power(10.0, np.clip(predicted, None, _LOG_CLIP)).astype(np.float32)
         out = self._vocoder.run(None, {"mel": decompressed})[0].reshape(-1)
-        return out[:wave.size] if wave.size < out.size else out
+        return out[_DELAY:_DELAY + wave.size]
 
     def _denoise_array(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:
         self._ensure_models()
@@ -151,24 +164,16 @@ class VoiceFixerAdapter(Denoiser):
             result[:min(n_out, out.size)] = out[:n_out]
             return result
 
-        stride = _WINDOW_SAMPLES - _OVERLAP_FRAMES * _HOP
         acc = np.zeros(n_out, dtype=np.float64)
         weight = np.zeros(n_out, dtype=np.float64)
-        overlap = _OVERLAP_FRAMES * _HOP
-        ramp = np.linspace(0.0, 1.0, overlap, dtype=np.float64)
-        start = 0
-        while start < n_out:
+        # the vocoder has no input phase: each window must start on the mel frame grid
+        n_grid = n_out + -n_out % _HOP
+        for start, envelope in crossfade_windows(n_grid, _WINDOW_SAMPLES, _OVERLAP_FRAMES * _HOP):
             chunk = x[start:start + _WINDOW_SAMPLES]
             restored = self._restore_window(chunk)[:chunk.size]
-            envelope = np.ones(restored.size, dtype=np.float64)
-            if start > 0:
-                span = min(overlap, restored.size)
-                envelope[:span] = ramp[:span]
-            if start + _WINDOW_SAMPLES < n_out and restored.size >= overlap:
-                envelope[-overlap:] = ramp[::-1]
+            envelope = envelope[:restored.size]
             acc[start:start + restored.size] += restored * envelope
             weight[start:start + restored.size] += envelope
-            start += stride
 
         return np.ascontiguousarray(
             acc / np.where(weight > 1e-8, weight, 1.0), dtype=np.float32)

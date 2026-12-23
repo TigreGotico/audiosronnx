@@ -134,7 +134,7 @@ def _score_sample(plan: TrackPlan, out: np.ndarray, out_sr: int,
     noref_sr = plan.output_sr_for_noref or out_sr
     noref_in = out if noref_sr == out_sr else kaiser_resample(out, out_sr, noref_sr)
     try:
-        row.update(sm.score(noref_in, plan.noref_metrics, sr=noref_sr))
+        row.update(sm.score_batch([noref_in], plan.noref_metrics, sr=noref_sr)[0])
     except Exception as exc:  # noqa: BLE001
         row["_noref_error"] = str(exc)
 
@@ -144,7 +144,7 @@ def _score_sample(plan: TrackPlan, out: np.ndarray, out_sr: int,
         ref_r = ref if ref_sr == r else kaiser_resample(ref, ref_sr, r)
         n = min(out_r.shape[0], ref_r.shape[0])
         try:
-            row.update(sm.score(out_r[:n], plan.intrusive_metrics, ref=ref_r[:n], sr=r))
+            row.update(sm.score_batch([out_r[:n]], plan.intrusive_metrics, refs=[ref_r[:n]], sr=r)[0])
         except Exception as exc:  # noqa: BLE001
             row["_intrusive_error"] = str(exc)
 

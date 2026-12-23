@@ -53,7 +53,33 @@ def test_window_under_four_seconds_is_rejected(seconds):
 
 def test_shortest_window_hops_by_half_its_length():
     model = CallEnhancerAdapter(chunk_seconds=4.0)
-    assert [s for s, _ in model._bounds(16000 * 60)] == list(range(0, 16000 * 60, 16000 * 2))
+    assert [s for s, _ in model._bounds(16000 * 60)] == list(range(0, 16000 * 58, 16000 * 2))
+
+
+@pytest.mark.parametrize("seconds", [-1.0, -0.0001, float("inf"), float("-inf"), float("nan")])
+def test_invalid_window_is_a_value_error(seconds):
+    with pytest.raises(ValueError, match="chunk_seconds"):
+        CallEnhancerAdapter(chunk_seconds=seconds)
+
+
+@pytest.mark.parametrize("n", [16000 * 9, 16000 * 9 // 2, 16000 * 4 + 1, 16000 * 6])
+def test_no_window_lies_inside_the_window_before_it(n):
+    bounds = CallEnhancerAdapter(chunk_seconds=4.0)._bounds(n)
+    assert bounds[-1][1] == n
+    assert all(end > before for (_, before), (_, end) in zip(bounds, bounds[1:]))
+
+
+def test_seams_keep_the_level(monkeypatch):
+    """A segment model that is wrong on windows under 2 s must never be given one."""
+    model = CallEnhancerAdapter(chunk_seconds=4.0)
+    monkeypatch.setattr(model, "_ensure_models", lambda: None)
+    monkeypatch.setattr(
+        model, "_restore_segment",
+        lambda seg: np.repeat(seg, 3) * (1.0 if seg.size >= 2 * 16000 else 2.0))
+    x = np.full(16000 * 9, 0.5, dtype=np.float32)
+    out, _ = model.upscale(x, 16000)
+    # the output is peak-normalised, so a flat input must give a flat output
+    np.testing.assert_allclose(out, 0.97, atol=1e-3)
 
 
 def test_precision_defaults_to_fp32():
@@ -163,3 +189,21 @@ def test_callenhancer_multi_window_crossfade(engine):
     assert sr == 48000
     assert np.isfinite(out).all()
     assert abs(out.size - 3 * n) <= 960
+
+
+def test_callenhancer_seams_keep_the_level(engine):
+    """9 s of speech in 4 s windows keeps the level of one pass, second by second."""
+    speech, sr = sf.read(SPEECH_16K, dtype="float32")
+    x = np.tile(speech, 3)[: sr * 9]
+    model = CallEnhancerAdapter(chunk_seconds=4.0)
+    model._fe, model._dec = engine._fe, engine._dec
+    one_pass, rate = engine.upscale(x, sr)
+    chunked, _ = model.upscale(x, sr)
+
+    def levels(y):
+        rms = np.sqrt(np.mean(y[: rate * 9].reshape(9, rate) ** 2, axis=1))
+        return 20 * np.log10(rms / np.sqrt(np.mean(y ** 2)))
+
+    change = levels(chunked) - levels(one_pass)
+    # no second is louder than in one pass; a short window makes a quiet second quieter
+    assert change.max() < 3.0 and change.min() > -6.0, change.round(1)
