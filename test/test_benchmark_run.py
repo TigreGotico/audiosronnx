@@ -1,6 +1,7 @@
 """One engine run, resume, parts, merge and statistics, with a fake engine and no network."""
 import json
 import shutil
+import os
 import subprocess
 import sys
 import types
@@ -480,3 +481,42 @@ def test_one_command_runs_a_board_without_the_non_commercial_engines(monkeypatch
     # denoise engines do not run under restore, and neither kind runs under sr8k
     assert jobs == [("input", "noisy"), ("a", "noisy"), ("c", "noisy"), ("input", "restore"), ("c", "restore")]
     assert code == 1 and "failed: a noisy" in capsys.readouterr().err
+
+
+def _killed_at(*args):
+    """A metric process that dies at the calls named in KILL_AT; the calls are counted in a file."""
+    calls = Path(os.environ["CALLS"])
+    calls.write_text(calls.read_text() + "x")
+    if str(len(calls.read_text())) in os.environ["KILL_AT"].split(","):
+        os._exit(1)
+    return {"m": 1.0}, {}, {}
+
+
+@pytest.fixture
+def killed(monkeypatch, tmp_path):
+    def scorer(at):
+        monkeypatch.setenv("CALLS", str(tmp_path / "calls"))
+        monkeypatch.setenv("KILL_AT", at)
+        (tmp_path / "calls").write_text("")
+        made.append(run._Scorer(_killed_at))
+        return made[-1]
+
+    made = []
+    yield scorer
+    for one in made:
+        one.close()
+
+
+def test_a_dead_metric_process_costs_one_clip(bench, killed, tmp_path):
+    _, rows = results.read(bench(tmp_path, scorer=killed("2")))
+    assert [r["scores"].get("m") for r in rows] == [1.0, None, 1.0, 1.0, 1.0, 1.0, 1.0]
+    assert next(iter(rows[1]["errors"].values())).startswith("score: BrokenProcessPool")
+
+
+def test_a_metric_process_that_dies_twice_stops_the_run(bench, killed, tmp_path):
+    with pytest.raises(SystemExit, match="died on two clips in a row, at p1_002"):
+        bench(tmp_path, scorer=killed("2,3"))
+    _, rows = results.read(tmp_path / "noisy" / "gtcrn.jsonl")
+    assert [r["id"] for r in rows] == ["p1_000", "p1_001"]
+    _, rows = results.read(bench(tmp_path, scorer=killed("")))
+    assert [r["scores"].get("m") for r in rows] == [1.0, None, 1.0, 1.0, 1.0, 1.0, 1.0]

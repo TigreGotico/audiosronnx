@@ -130,8 +130,10 @@ def _condition(condition: str, found: dict, folder: Path) -> str:
                      key=lambda e: (failed_clips[e] > 0, -summaries[e][head].get("diff", float("-inf")), e))
     # engines whose interval against the first one holds zero
     tied = set()
+    few = any(summaries[e][head]["pairs"] < results.MIN_PAIRS for e in engines)
     for engine in engines[1:]:
         entry = results.summarize(found[engine], found[engines[0]])[head]
+        few = few or entry["pairs"] < results.MIN_PAIRS
         if "diff_low" in entry and entry["diff_low"] <= 0 <= entry["diff_high"]:
             tied.add(engine)
 
@@ -181,6 +183,8 @@ def _condition(condition: str, found: dict, folder: Path) -> str:
                      f"(correlation {MIN_CORRELATION} or more). The metrics against the reference see it.")
     if any(failed_clips.values()):
         notes.append("Engines with failed clips come after the complete ones: their scores leave those clips out.")
+    if few:
+        notes.append(f"Fewer than {results.MIN_PAIRS} pairs: no interval, so the order can be chance.")
     parts[3:3] = notes
     if tied:
         notes_tied = (f"† No difference from `{engines[0]}`, the first engine, is shown: the 95 % interval of "

@@ -43,7 +43,7 @@ high band it produces as invented.
 
 The board scores each engine on the same clips of **VCTK**, at 8 and at 16 kHz input, against
 the 48 kHz original. [benchmark.md](benchmark.md) gives the clip set, the metrics and the
-commands.\nA table marked **Provisional** comes from 2 to 4 clips, earlier engine versions and an
+commands. A table marked **Provisional** comes from 2 to 4 clips, earlier engine versions and an
 earlier metrics version. Do not choose an engine from it.
 
 ```bash

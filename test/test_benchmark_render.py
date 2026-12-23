@@ -57,7 +57,20 @@ def test_fewer_than_20_pairs_give_no_interval(repo, tmp_path):
     _write(published, "input", [1.0] * 19)
     _write(published, "gtcrn", [3.5] * 19)
     render.render_all(published, repo, repo)
-    assert _rows((repo / "docs" / "denoising.md").read_text(), "gtcrn")[0].startswith("| gtcrn | +2.500 | 3.500 | 19 |")
+    text = (repo / "docs" / "denoising.md").read_text()
+    assert _rows(text, "gtcrn")[0].startswith("| gtcrn | +2.500 | 3.500 | 19 |")
+    assert "Fewer than 20 pairs: no interval, so the order can be chance." in text
+
+
+@pytest.mark.parametrize("missing, said", [(10, False), (15, True)])
+def test_two_engines_with_few_common_pairs_are_called_chance(repo, tmp_path, missing, said):
+    # each engine has 30 of 40 clips against the input, and 40 - 2 * missing in common
+    published = tmp_path / "published"
+    _write(published, "input", [1.0] * 40)
+    _write(published, "gtcrn", [3.0] * (40 - missing) + [None] * missing)
+    _write(published, "cmgan", [None] * missing + [2.0] * (40 - missing))
+    render.render_all(published, repo, repo)
+    assert ("so the order can be chance" in (repo / "docs" / "denoising.md").read_text()) is said
 
 
 def test_a_table_takes_whole_runs_of_the_same_kind_only(repo, tmp_path, capsys):

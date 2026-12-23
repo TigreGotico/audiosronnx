@@ -31,6 +31,7 @@ python -m benchmarks.run --engine input --condition noisy
 python -m benchmarks.run --engine gtcrn --condition noisy
 
 # a whole board: every engine of the kinds and the baseline, in one command
+# (the engines that clean noise are of two kinds, denoise and enhance)
 python -m benchmarks.run --kind denoise enhance --condition noisy snr0 snr5 snr10 snr20 clean
 python -m benchmarks.run --kind sr --condition sr8k sr16k --skip-nc
 
@@ -40,8 +41,10 @@ python -m benchmarks.render
 
 `run` writes `benchmarks/results/published/<condition>/<engine>.jsonl`. To publish a run,
 commit its file. Give `--out` for a trial run. An engine that cannot load leaves
-`<engine>.error` with the reason, and a later run that loads it removes that file. A score
-that fails is stored in the row of its clip, and the run goes on. A run that stops continues at the next clip. It refuses a file that another
+`<engine>.error` with the reason, and a later run that loads it removes that file. An engine
+that the system kills in its first load leaves no such file, and the table names it under
+"No result". A score that fails is stored in the row of its clip, and the run goes on. When
+the metric process dies on two clips in a row, the run stops, and a second run continues. A run that stops continues at the next clip. It refuses a file that another
 manifest, version, commit, scoring code or thread count made. The scoring code is `mix.py`,
 `score.py` and `audiosronnx/_kaiser.py`. The commit ends in `-dirty` when the code
 differs from it. A run from such a tree cannot be continued, and no table takes it.
@@ -50,7 +53,7 @@ differs from it. A run from such a tree cannot be continued, and no table takes 
 | :--- | :--- |
 | `--limit N` | score the first N clips of the manifest |
 | `--kind K...` | every engine of the kinds, and `input` |
-| `--skip-nc` | leave out engines with non-commercial weights |
+| `--skip-nc` | leave out engines with non-commercial weights; an engine with an unknown licence, `voiceisolator`, stays |
 | `--threads N` | engine threads, BLAS threads and CPU cores (default 4) |
 | `--retry-failed` | score the clips with an error again |
 | `--part i/n` | score every n-th clip, from the i-th |
@@ -126,7 +129,7 @@ then too narrow. This matters most on `voicebank`, which has two voices.
 | `restore` | SIGMOS, DNSMOS, DNSMOS P.808 | ESTOI, STOI, MCD, log-F0 RMSE, speaker similarity |
 | `sep0db` | | SI-SDR improvement and ESTOI, for the best order of the outputs |
 
-Higher is better, except for LSD, mel-L1 and MCD. SI-SDR is at most 100 dB, so under `clean`
+Higher is better, except for LSD, mel-L1, MCD and log-F0 RMSE. SI-SDR is at most 100 dB, so under `clean`
 read the mean and not the difference.
 
 - DNSMOS and SIGMOS get the output at its own sample rate, and `speechonnxmetrics` resamples
@@ -149,6 +152,7 @@ Speaker similarity is `speechonnxmetrics.speaker.speaker_similarity`. It uses th
 - A `†` after an engine means that no difference from the first engine of the table is shown:
   the 95 % interval of their paired difference holds zero.
 - The engines with no result for the condition are named under the table.
+- A table with fewer than 20 common pairs for an engine says that its order can be chance.
 - **Scored** and **Failed** count the clips with and without a score. The reason of each
   failure is below the table. A failed clip is not in the mean.
 - **Delay ms** is the median delay of the output against the reference, from the peak of their

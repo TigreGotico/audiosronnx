@@ -35,6 +35,7 @@ import resource
 import subprocess
 import time
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 from multiprocessing import get_context
 from pathlib import Path
@@ -214,6 +215,31 @@ def _first_load(engine: str, condition: str, threads: int, manifest: dict, posit
     return None
 
 
+class _Scorer:
+    """``function`` in a process of its own, with a new process after one that died."""
+
+    def __init__(self, function: Callable):
+        self._function = function
+        self._pool = self._new_pool()
+
+    @staticmethod
+    def _new_pool() -> ProcessPoolExecutor:
+        # the metrics are not part of the speed measurement, so their process has every core
+        return ProcessPoolExecutor(1, mp_context=get_context("spawn"), initializer=os.sched_setaffinity,
+                                   initargs=(0, _ALL_CPUS))
+
+    def __call__(self, *args):
+        try:
+            return self._pool.submit(self._function, *args).result()
+        except BrokenProcessPool:
+            self._pool.shutdown()
+            self._pool = self._new_pool()
+            raise
+
+    def close(self) -> None:
+        self._pool.shutdown()
+
+
 def run(engine: str, condition: str, out_dir: Path = OUT_DIR, *, limit: Optional[int] = None,
         part: tuple[int, int] = (1, 1), threads: int = DEFAULT_THREADS, retry_failed: bool = False,
         manifest_dir: Path = MANIFEST_DIR, cache_dir: Path = CACHE_DIR, scorer: Callable = score,
@@ -260,6 +286,7 @@ def run(engine: str, condition: str, out_dir: Path = OUT_DIR, *, limit: Optional
     todo = [p for p in positions if manifest["clips"][p]["id"] not in done]
     cpu = _cpu_name()
 
+    died = False  # the metric process died on the clip before this one
     for clip in load_clips(manifest, todo, cache_dir):
         audio, sr, refs = degrade(condition, clip, manifest["seed"])
         try:
@@ -274,7 +301,12 @@ def run(engine: str, condition: str, out_dir: Path = OUT_DIR, *, limit: Optional
         else:
             try:
                 scores, errors, facts = scorer(condition, outputs, out_sr, refs, clip.sr, audio, sr)
+                died = False
             except Exception as exc:  # noqa: BLE001 - the row keeps the reason, the run goes on
+                if died and isinstance(exc, BrokenProcessPool):
+                    raise SystemExit(f"the metric process died on two clips in a row, at {clip.id}. "
+                                     "Run the command again to continue.")
+                died = isinstance(exc, BrokenProcessPool)
                 scores = dict.fromkeys(keys(condition))
                 errors = dict.fromkeys(scores, f"score: {type(exc).__name__}: {exc}"[:200])
                 facts = NO_FACTS
@@ -349,13 +381,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         return _board(jobs, args)
     (engine, condition), = jobs
 
-    # the metrics are not part of the speed measurement, so their process has every core
-    with ProcessPoolExecutor(1, mp_context=get_context("spawn"), initializer=os.sched_setaffinity,
-                             initargs=(0, _ALL_CPUS)) as pool:
+    scorer = _Scorer(score)
+    try:
         path = run(engine, condition, args.out, limit=args.limit, part=args.part,
                    threads=args.threads, retry_failed=args.retry_failed, manifest_dir=args.manifests,
-                   cache_dir=args.cache, first_load=lambda *a: _apart(_first_load, *a),
-                   scorer=lambda *a: pool.submit(score, *a).result())
+                   cache_dir=args.cache, first_load=lambda *a: _apart(_first_load, *a), scorer=scorer)
+    finally:
+        scorer.close()
     print(path)
     return 0
 
