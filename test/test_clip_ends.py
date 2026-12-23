@@ -23,9 +23,7 @@ from test.conftest import RESOURCES
 #: ``torch.istft(spec, n_fft, hop, n_fft, window, center=True, length=n)`` with the
 #: window and ``n`` of each case, and ``spec`` from ``torch.randn`` (seed 0).
 _TORCH = os.path.join(RESOURCES, "istft_torch.npz")
-_XFAIL = pytest.mark.xfail(strict=True, reason="istft zero-fills the last samples")
-_CASES = [pytest.param(c, marks=_XFAIL) for c in ("gtcrn", "mpsenet", "apbwe", "flowhigh")]
-_CASES.append("cmgan_whole_hops")
+_CASES = ["gtcrn", "mpsenet", "apbwe", "flowhigh", "cmgan_whole_hops"]
 
 
 @pytest.mark.parametrize("case", _CASES)
@@ -61,7 +59,6 @@ class _Graph:
         return self._run(feeds)
 
 
-@pytest.mark.xfail(strict=True, reason="the end of the clip is lost")
 # Each length leaves almost one whole hop after the last STFT frame.
 @pytest.mark.parametrize("n", [100, 256 * 20 + 255])
 def test_gtcrn_keeps_the_end(n):
@@ -72,7 +69,6 @@ def test_gtcrn_keeps_the_end(n):
     np.testing.assert_allclose(out, x, atol=1e-3)
 
 
-@pytest.mark.xfail(strict=True, reason="the end of the clip is lost")
 @pytest.mark.parametrize("n", [60, 100 * 50 + 99])
 def test_mpsenet_keeps_the_end(n):
     model = MPSENetAdapter()
@@ -82,7 +78,6 @@ def test_mpsenet_keeps_the_end(n):
     np.testing.assert_allclose(out, x, atol=1e-3)
 
 
-@pytest.mark.xfail(strict=True, reason="the end of the clip is lost")
 def test_apbwe_keeps_the_end():
     model = APBWEAdapter()
     model._sess = _Graph([_Arg("amp"), _Arg("pha")], lambda f: [f["amp"], f["pha"]])
@@ -92,7 +87,6 @@ def test_apbwe_keeps_the_end():
     np.testing.assert_allclose(out, want, atol=1e-2)
 
 
-@pytest.mark.xfail(strict=True, reason="the end of the clip is lost")
 @pytest.mark.parametrize("n", [100, 480 * 40 + 479])
 def test_flowhigh_keeps_the_end(n):
     """The vocoder gives 480 samples per mel frame; all of the clip must have a frame."""
@@ -104,7 +98,6 @@ def test_flowhigh_keeps_the_end(n):
     assert np.all(out == 1.0)
 
 
-@pytest.mark.xfail(strict=True, reason="the end of the clip is lost")
 @pytest.mark.parametrize("n", [1000, 1920 + 384 * 30 + 383])
 def test_mossformer2_keeps_the_end(n):
     model = MossFormer2Adapter()
@@ -116,7 +109,6 @@ def test_mossformer2_keeps_the_end(n):
     np.testing.assert_allclose(out, x, atol=1e-3)
 
 
-@pytest.mark.xfail(strict=True, reason="the chunk blend drops the first frame")
 @pytest.mark.parametrize("n", [600, 16000])
 def test_lavasr_denoiser_stage_keeps_the_start(n):
     """The blend of the denoiser chunks must not drop the first STFT frame."""

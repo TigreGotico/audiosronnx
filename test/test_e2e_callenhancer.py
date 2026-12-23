@@ -51,20 +51,17 @@ def test_window_under_four_seconds_is_rejected(seconds):
         CallEnhancerAdapter(chunk_seconds=seconds)
 
 
-@pytest.mark.xfail(strict=True, reason="callenhancer window bounds")
 def test_shortest_window_hops_by_half_its_length():
     model = CallEnhancerAdapter(chunk_seconds=4.0)
     assert [s for s, _ in model._bounds(16000 * 60)] == list(range(0, 16000 * 58, 16000 * 2))
 
 
-@pytest.mark.xfail(strict=True, reason="callenhancer window bounds")
 @pytest.mark.parametrize("seconds", [-1.0, -0.0001, float("inf"), float("-inf"), float("nan")])
 def test_invalid_window_is_a_value_error(seconds):
     with pytest.raises(ValueError, match="chunk_seconds"):
         CallEnhancerAdapter(chunk_seconds=seconds)
 
 
-@pytest.mark.xfail(strict=True, reason="callenhancer window bounds")
 @pytest.mark.parametrize("n", [16000 * 9, 16000 * 9 // 2, 16000 * 4 + 1, 16000 * 6])
 def test_no_window_lies_inside_the_window_before_it(n):
     bounds = CallEnhancerAdapter(chunk_seconds=4.0)._bounds(n)
@@ -72,7 +69,6 @@ def test_no_window_lies_inside_the_window_before_it(n):
     assert all(end > before for (_, before), (_, end) in zip(bounds, bounds[1:]))
 
 
-@pytest.mark.xfail(strict=True, reason="callenhancer window bounds")
 def test_seams_keep_the_level(monkeypatch):
     """A segment model that is wrong on windows under 2 s must never be given one."""
     model = CallEnhancerAdapter(chunk_seconds=4.0)
