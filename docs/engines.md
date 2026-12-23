@@ -155,6 +155,9 @@ a non-causal WaveNet that reconstructs the high band. Time-domain, no spectral f
 AP-BWE (Lu et al.): dual-ConvNeXt amplitude-and-phase prediction in the STFT domain. The packaged checkpoint is
 the 12 kHz→48 kHz model.
 
+The input is resampled to 12 kHz and back to 48 kHz with the torchaudio default resampler, as upstream does.
+The model fills the band above the low-pass of that resampler.
+
 ## flowhigh
 
 FLowHigh (Yun et al., ICASSP 2025): bandwidth extension by **conditional flow matching**.
