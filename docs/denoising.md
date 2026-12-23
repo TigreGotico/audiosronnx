@@ -455,9 +455,12 @@ publishes. Upstream's realtime model and Voice Isolator v1.5 are not included.
 
 ## deepfilternet
 
-DeepFilterNet3 (Schröter et al.): an ERB-band gain mask followed by *deep filtering* — a
-short complex FIR filter per low-frequency bin across neighbouring frames, recovering
-detail a real-valued mask cannot.
+DeepFilterNet3 (Schröter et al.): an ERB-band gain mask, and *deep filtering* — a short
+complex FIR filter per low-frequency bin of the noisy spectrum across neighbouring frames,
+recovering detail a real-valued mask cannot. The filter gives the low 96 bins and the mask
+gives the bins above them.
+
+The output is 48 kHz audio that is aligned with the input and has the same duration.
 
 It runs as three ONNX graphs, and its STFT/ERB analysis and synthesis come from the `libdf`
 Rust wheel:

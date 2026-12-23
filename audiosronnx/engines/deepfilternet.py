@@ -1,8 +1,9 @@
 """DeepFilterNet3 denoise adapter: ``deepfilternet``.
 
 DeepFilterNet3 (Schröter et al.) is a two-stage speech denoiser: a coarse ERB-band gain
-mask, then *deep filtering* — a short complex FIR filter applied per low-frequency bin
-across neighbouring frames — which recovers detail a real-valued mask cannot.
+mask for the high bins, and *deep filtering* for the low ones — a short complex FIR filter
+applied per bin of the noisy spectrum across neighbouring frames — which recovers detail a
+real-valued mask cannot.
 
 It runs as the three ONNX graphs DeepFilterNet's own runtime uses::
 
@@ -136,7 +137,10 @@ class DeepFilterNetAdapter(Denoiser):
 
         if sample_rate != _SR:
             audio = np.asarray(kaiser_resample(audio, sample_rate, _SR), dtype=np.float32)
-        x = np.ascontiguousarray(audio, dtype=np.float32).reshape(1, -1)
+        # libdf analysis plus synthesis delays the signal by one window less one hop. Pad and
+        # cut as upstream df/enhance.py does.
+        n = audio.shape[0]
+        x = np.ascontiguousarray(np.pad(audio, (0, _FFT)), dtype=np.float32).reshape(1, -1)
 
         spec = self._df.analysis(x)                       # [1, T, F] complex
         frames = spec.shape[1]
@@ -153,12 +157,14 @@ class DeepFilterNetAdapter(Denoiser):
             None, {"emb": emb, "e3": e3, "e2": e2, "e1": e1, "e0": e0})[0]
 
         gains = np.asarray(erb_inv(mask[:, 0, :, :].astype(np.float32), self._erb_fb))
-        spec = spec * gains
+        enhanced = spec * gains
         if not self._mask_only:
+            # upstream forward(): the filter reads the noisy spectrum and gives the low bins
             coefs = self._df_dec.run(None, {"emb": emb, "c0": c0})[0]
-            spec = self._deep_filter(spec, coefs, frames)
+            enhanced[..., :_NB_DF] = self._deep_filter(spec, coefs, frames)[..., :_NB_DF]
 
-        return np.asarray(self._df.synthesis(spec), dtype=np.float32).reshape(-1)
+        out = np.asarray(self._df.synthesis(enhanced), dtype=np.float32).reshape(-1)
+        return out[_FFT - _HOP:][:n]
 
 
 register_engine(EngineEntry(
