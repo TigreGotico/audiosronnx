@@ -42,7 +42,7 @@ class SpecHeadExport(nn.Module):
     def forward(self, hidden):  # [B,T,512] -> real/imag [B,1025,T]
         x = self.out(hidden).transpose(1, 2)
         mag, phase = x.chunk(2, dim=1)
-        mag = torch.clamp(torch.exp(mag), max=1e2)
+        mag = torch.clamp(torch.exp(mag), max=1e3)  # LavaSR patches the head of vocos
         return mag * torch.cos(phase), mag * torch.sin(phase)
 
 
