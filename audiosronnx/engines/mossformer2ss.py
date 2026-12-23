@@ -31,14 +31,13 @@ Reference
 """
 from __future__ import annotations
 
-import os
 from typing import List, Optional, Union
 
 import numpy as np
 
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx.base import EngineEntry, Separator, register_engine
-from audiosronnx.resolver import resolve
+from audiosronnx.session import ModelFiles
 from audiosronnx.separation import best_permutation, main_voice as pick_main_voice
 
 _HF_REPO = "OpenVoiceOS-Model-Exports/mossformer2-ss-onnx"
@@ -82,6 +81,7 @@ class MossFormer2SSAdapter(Separator):
         providers: Optional[List[str]] = None,
         cache_dir: Optional[str] = None,
         revision: Optional[str] = None,
+        num_threads: Optional[int] = None,
         onnx_path: Optional[str] = None,
         **cfg,
     ):
@@ -89,23 +89,16 @@ class MossFormer2SSAdapter(Separator):
         self._main_voice = main_voice
         self._enrollment = enrollment
         self._embedder = embedder
-        self._providers = providers
-        self._cache_dir = cache_dir
-        self._revision = revision if revision is not None else _HF_REVISION
+        self._files = ModelFiles(
+            _HF_REPO, revision if revision is not None else _HF_REVISION,
+            providers, cache_dir, num_threads)
         self._onnx_path = onnx_path
         self._sess = None
 
     def _ensure_models(self) -> None:
-        if self._sess is not None:
-            return
-        import onnxruntime as ort
-
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = os.cpu_count() or 4
-        path = self._onnx_path or resolve(
-            _ONNX, hf_repo=_HF_REPO, revision=self._revision, cache_dir=self._cache_dir)
-        self._sess = ort.InferenceSession(
-            path, sess_options=opts, providers=self._providers or ["CPUExecutionProvider"])
+        with self._files.lock:
+            if self._sess is None:
+                self._sess = self._files.session(_ONNX, self._onnx_path)
 
     def _run_window(self, chunk: np.ndarray) -> np.ndarray:
         """Separate one chunk of at most ``_WINDOW`` samples; returns ``[sources, chunk]``."""

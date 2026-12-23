@@ -40,7 +40,7 @@ def test_master64_missing_from_pinned_revision_gives_a_clear_error(monkeypatch):
     def not_found(*args, **kwargs):
         raise EntryNotFoundError("404 master64.onnx")
 
-    monkeypatch.setattr("audiosronnx.engines.metadenoiser.resolve", not_found)
+    monkeypatch.setattr("audiosronnx.resolver.resolve", not_found)
     with pytest.raises(FileNotFoundError, match=r"master64\.onnx is not in .* pass onnx_path"):
         MetaDenoiserAdapter(model="master64")._ensure_models()
 

@@ -33,7 +33,6 @@ Reference
 from __future__ import annotations
 
 import math
-import os
 from typing import List, Optional, Tuple
 
 import numpy as np
@@ -41,7 +40,7 @@ import numpy as np
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx.base import EngineEntry, SRModel, register_engine
 from audiosronnx.engines.sidon import seamless_fbank
-from audiosronnx.resolver import resolve
+from audiosronnx.session import ModelFiles
 
 _HF_REPO = "OpenVoiceOS-Model-Exports/callenhancer"
 _HF_REVISION: Optional[str] = "302682459d18c584710d162246e1b8265ab7f1cb"
@@ -100,6 +99,7 @@ class CallEnhancerAdapter(SRModel):
         providers: Optional[List[str]] = None,
         cache_dir: Optional[str] = None,
         revision: Optional[str] = None,
+        num_threads: Optional[int] = None,
         fe_path: Optional[str] = None,
         decoder_path: Optional[str] = None,
         chunk_seconds: float = 0.0,
@@ -114,9 +114,9 @@ class CallEnhancerAdapter(SRModel):
             raise ValueError(
                 f"chunk_seconds must be 0 or at least {_MIN_CHUNK_SECONDS} and finite, "
                 f"got {chunk_seconds!r}")
-        self._providers = providers
-        self._cache_dir = cache_dir
-        self._revision = revision if revision is not None else _HF_REVISION
+        self._files = ModelFiles(
+            _HF_REPO, revision if revision is not None else _HF_REVISION,
+            providers, cache_dir, num_threads)
         self._fe_path = fe_path
         self._decoder_path = decoder_path
         self._precision = precision
@@ -125,31 +125,14 @@ class CallEnhancerAdapter(SRModel):
         self._dec = None
 
     def _ensure_models(self) -> None:
-        if self._fe is not None:
-            return
-        import onnxruntime as ort
-
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = os.cpu_count() or 4
-        providers = self._providers or ["CPUExecutionProvider"]
-
-        def _fetch(name):
-            return resolve(
-                name, hf_repo=_HF_REPO, revision=self._revision, cache_dir=self._cache_dir)
-
-        def _sess(path):
-            return ort.InferenceSession(path, sess_options=opts, providers=providers)
-
-        fe_name = _FE_FILES[self._precision]
-        fe_path = self._fe_path
-        if fe_path is None:
-            # fp32 weights live in an external ``.onnx.data`` sidecar; fetch it into the
-            # same cache dir first so onnxruntime finds it beside the graph.
-            if self._precision == "fp32":
-                _fetch(fe_name + ".data")
-            fe_path = _fetch(fe_name)
-        self._fe = _sess(fe_path)
-        self._dec = _sess(self._decoder_path or _fetch(_DEC))
+        with self._files.lock:
+            if self._fe is None:
+                fe_name = _FE_FILES[self._precision]
+                # the fp32 weights are in a sidecar, which must be beside the graph before it loads
+                if self._precision == "fp32" and self._fe_path is None:
+                    self._files.path(fe_name + ".data")
+                self._fe, self._dec = (self._files.session(fe_name, self._fe_path),
+                                       self._files.session(_DEC, self._decoder_path))
 
     def _restore_segment(self, seg: np.ndarray) -> np.ndarray:
         """Run one 16 kHz segment through FE + decoder -> 48 kHz float32 waveform."""

@@ -42,8 +42,6 @@ Reference
 from __future__ import annotations
 
 import math
-import os
-import threading
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
@@ -52,7 +50,7 @@ from audiosronnx._bandwidth import measured_bandwidth
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx._stft import istft, stft, vorbis_window
 from audiosronnx.base import Denoiser, EngineEntry, register_engine
-from audiosronnx.resolver import resolve
+from audiosronnx.session import ModelFiles
 
 _HF_REPO = "OpenVoiceOS-Model-Exports/dpdfnet"
 _HF_REVISION: Optional[str] = "e1b60686e2d6c7bdf2376bef189c670755d94a2c"
@@ -117,6 +115,7 @@ class DPDFNetAdapter(Denoiser):
         providers: Optional[List[str]] = None,
         cache_dir: Optional[str] = None,
         revision: Optional[str] = None,
+        num_threads: Optional[int] = None,
         onnx_path: Optional[str] = None,
         **cfg,
     ):
@@ -134,14 +133,13 @@ class DPDFNetAdapter(Denoiser):
                 raise ValueError("attn_limit_db must be non-negative, inf, or None")
         self._model = model
         self._attn_limit_db = attn_limit_db
-        self._providers = providers
-        self._cache_dir = cache_dir
-        self._revision = revision if revision is not None else _HF_REVISION
+        self._files = ModelFiles(
+            _HF_REPO, revision if revision is not None else _HF_REVISION,
+            providers, cache_dir, num_threads)
         self._onnx_path = onnx_path
         self.input_sample_rate = _MODELS[model or _DEFAULT_MODEL][1]
         #: model alias -> (session, initial state); never replaced once loaded
         self._loaded: Dict[str, tuple] = {}
-        self._load_lock = threading.Lock()
 
     # ------------------------------------------------------------------ #
     def _variant(self, sample_rate: int) -> str:
@@ -165,18 +163,9 @@ class DPDFNetAdapter(Denoiser):
     def _ensure_models(self, model: Optional[str] = None) -> tuple:
         """Load a variant once and return ``(session, initial state)``."""
         model = model or self._model or _DEFAULT_MODEL
-        with self._load_lock:
+        with self._files.lock:
             if model not in self._loaded:
-                import onnxruntime as ort
-
-                opts = ort.SessionOptions()
-                opts.intra_op_num_threads = os.cpu_count() or 4
-                path = self._onnx_path or resolve(
-                    _MODELS[model][0], hf_repo=_HF_REPO, revision=self._revision,
-                    cache_dir=self._cache_dir)
-                session = ort.InferenceSession(
-                    path, sess_options=opts,
-                    providers=self._providers or ["CPUExecutionProvider"])
+                session = self._files.session(_MODELS[model][0], self._onnx_path)
                 self._loaded[model] = (session, _initial_state(session))
             return self._loaded[model]
 

@@ -56,7 +56,7 @@ def load_sr(
         cache_dir: override the model download cache directory.
         revision: pin a HuggingFace revision for the model weights.
         **engine_kwargs: forwarded to the engine adapter (e.g. ``denoise=True``,
-            ``cutoff_hz=6000`` for LavaSR).
+            ``cutoff_hz=6000`` for LavaSR, ``num_threads=2`` for every built-in engine).
 
     Returns:
         A ready-to-use :class:`~audiosronnx.base.SRModel`.
@@ -97,7 +97,7 @@ def load_denoise(
         providers: onnxruntime execution providers (default CPU).
         cache_dir: override the model download cache directory.
         revision: pin a HuggingFace revision for the model weights.
-        **engine_kwargs: forwarded to the engine adapter.
+        **engine_kwargs: forwarded to the engine adapter (e.g. ``num_threads=2``).
 
     Returns:
         A ready-to-use :class:`~audiosronnx.base.Denoiser`.
@@ -128,7 +128,8 @@ def load_separate(
         providers: onnxruntime execution providers (default CPU).
         cache_dir: override the model download cache directory.
         revision: pin a HuggingFace revision for the model weights.
-        **engine_kwargs: forwarded to the engine adapter (e.g. ``main_voice=True``).
+        **engine_kwargs: forwarded to the engine adapter (e.g. ``main_voice=True``,
+            ``num_threads=2``).
 
     Example:
         >>> from audiosronnx import load_separate

@@ -31,7 +31,6 @@ Reference
 """
 from __future__ import annotations
 
-import os
 from typing import List, Optional
 
 import numpy as np
@@ -39,7 +38,7 @@ import numpy as np
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx._stft import istft, stft
 from audiosronnx.base import Denoiser, EngineEntry, register_engine
-from audiosronnx.resolver import resolve
+from audiosronnx.session import ModelFiles
 
 _HF_REPO = "OpenVoiceOS-Model-Exports/gtcrn"
 _HF_REVISION: Optional[str] = "eeba5e9636e7e0aad93b25fad17471a9646d2640"
@@ -75,27 +74,21 @@ class GTCRNAdapter(Denoiser):
         providers: Optional[List[str]] = None,
         cache_dir: Optional[str] = None,
         revision: Optional[str] = None,
+        num_threads: Optional[int] = None,
         onnx_path: Optional[str] = None,
         **cfg,
     ):
         super().__init__(**cfg)
-        self._providers = providers
-        self._cache_dir = cache_dir
-        self._revision = revision if revision is not None else _HF_REVISION
+        self._files = ModelFiles(
+            _HF_REPO, revision if revision is not None else _HF_REVISION,
+            providers, cache_dir, num_threads)
         self._onnx_path = onnx_path
         self._sess = None
 
     def _ensure_models(self) -> None:
-        if self._sess is not None:
-            return
-        import onnxruntime as ort
-
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = os.cpu_count() or 4
-        path = self._onnx_path or resolve(
-            _ONNX, hf_repo=_HF_REPO, revision=self._revision, cache_dir=self._cache_dir)
-        self._sess = ort.InferenceSession(
-            path, sess_options=opts, providers=self._providers or ["CPUExecutionProvider"])
+        with self._files.lock:
+            if self._sess is None:
+                self._sess = self._files.session(_ONNX, self._onnx_path)
 
     def _zero_caches(self) -> dict:
         """Fresh zero caches, shaped from the graph's own declared inputs."""
