@@ -6,6 +6,8 @@ exercise inputs both shorter and longer than one window.
 """
 from __future__ import annotations
 
+import os
+
 import numpy as np
 import pytest
 from huggingface_hub.errors import LocalEntryNotFoundError
@@ -78,6 +80,19 @@ def _denoiser(**kw):
         return eng
     except LocalEntryNotFoundError as exc:
         pytest.skip(f"metadenoiser weights unavailable: {exc}")
+
+
+_UPSTREAM = os.path.join(os.path.dirname(__file__), "fixtures", "metadenoiser_upstream.npz")
+
+
+@pytest.mark.parametrize("clip", ["speech", "silent_ends"])
+def test_a_short_clip_matches_upstream_at_its_true_length(clip):
+    """The last 40 ms are left out: the network looks that far ahead, and the graph of
+    fixed length does not end where upstream's network does."""
+    upstream = np.load(_UPSTREAM)
+    out, _ = _denoiser(model="dns48").denoise(upstream[f"{clip}_in"].astype(np.float32), _SR)
+    expected = upstream[f"{clip}_out"].astype(np.float32)
+    np.testing.assert_allclose(out[:-640], expected[:-640], rtol=0, atol=1e-3)
 
 
 def _snr(x, clean):
