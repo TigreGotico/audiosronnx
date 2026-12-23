@@ -125,6 +125,18 @@ The crossfade at the cutoff is 1024 FFT bins of the whole clip. That is about 34
 output waveform. The adapter does not merge the input band back, and it has no option to
 add only the high band to your signal.
 
+### Denoise on audio with an empty upper band
+
+`lavasr` with `denoise=True` can make speech almost silent when nothing is above 4 kHz. An
+example is 8 kHz speech that a steep resampler upsampled to 16 kHz or 48 kHz before the call.
+The denoiser reads the logarithm of each frequency bin. Upstream LavaSR does the same.
+
+On three clips, the output was 46 dB to 65 dB below the input for such audio, and at most
+0.4 dB below it for the same speech at 8 kHz.
+
+Give the clip at its own sample rate. If the file was upsampled before, resample it back to
+8 kHz before the call, or set `denoise=False`.
+
 ### Output level and peaks
 
 Neither engine normalises loudness or sets a ceiling. `lavasr` clips its output to [-1, 1].
