@@ -82,6 +82,39 @@ def test_seams_keep_the_level(monkeypatch):
     np.testing.assert_allclose(out, 0.97, atol=1e-3)
 
 
+def _fake_graphs(model, monkeypatch):
+    """Stand-ins for the two graphs: 960 samples at 48 kHz for each feature frame."""
+    class Graph:
+        def __init__(self, run):
+            self.run = lambda _, feeds: [run(*feeds.values())]
+
+    monkeypatch.setattr(model, "_ensure_models", lambda: None)
+    model._fe = Graph(lambda feats: np.zeros((1, feats.shape[1], 1024), np.float32))
+    model._dec = Graph(lambda hidden: np.full((1, 1, 960 * hidden.shape[2]), 0.5, np.float32))
+
+
+@pytest.mark.parametrize("n, chunk_seconds", [
+    (1, 0), (1000, 0), (47999, 0), (48000, 0), (48001, 0), (48319, 0), (16000 * 9 + 319, 4)])
+def test_output_reaches_the_end_of_the_clip(monkeypatch, n, chunk_seconds):
+    model = CallEnhancerAdapter(chunk_seconds=chunk_seconds)
+    _fake_graphs(model, monkeypatch)
+    out, _ = model.upscale(np.full(n, 0.5, np.float32), 16000)
+    np.testing.assert_allclose(out, np.full(3 * n, 0.97), atol=1e-5)
+
+
+@pytest.mark.parametrize("chunk_seconds", [4.01, 4.03, 5.0])
+def test_chunked_tone_keeps_its_phase(monkeypatch, chunk_seconds):
+    """One period of 50 Hz is one feature frame. Each window lays its tone on its own frames."""
+    def tone(samples):
+        return np.sin(2 * np.pi * 50 * np.arange(samples) / 48000).astype(np.float32)
+
+    model = CallEnhancerAdapter(chunk_seconds=chunk_seconds)
+    monkeypatch.setattr(model, "_ensure_models", lambda: None)
+    monkeypatch.setattr(model, "_restore_segment", lambda seg: tone(3 * seg.size))
+    out, _ = model.upscale(tone(3 * 16000 * 12)[::3], 16000)
+    np.testing.assert_allclose(out, 0.97 * tone(3 * 16000 * 12), atol=1e-3)
+
+
 def test_precision_defaults_to_fp32():
     assert CallEnhancerAdapter()._precision == "fp32"
 
@@ -207,3 +240,11 @@ def test_callenhancer_seams_keep_the_level(engine):
     change = levels(chunked) - levels(one_pass)
     # no second is louder than in one pass; a short window makes a quiet second quieter
     assert change.max() < 3.0 and change.min() > -6.0, change.round(1)
+
+
+def test_callenhancer_gives_sound_up_to_the_end(engine):
+    """A clip that ends in speech, one sample short of a whole feature frame."""
+    speech, sr = sf.read(SPEECH_16K, dtype="float32")
+    out, _ = engine.upscale(speech[:23999], sr)
+    assert out.size == 3 * 23999
+    assert np.sqrt(np.mean(out[-957:] ** 2)) > 0.01
