@@ -1,7 +1,7 @@
 # Denoising
 <!-- agent-hint
 covers: every denoise engine, the measured board, how to choose one
-source: audiosronnx/engines/, audiosronnx/api.py, benchmarks/results/published/
+source: audiosronnx/engines/, audiosronnx/api.py, benchmarks/
 generated: the tables between the benchmark markers (benchmarks/render.py)
 verify: python3 -c "import re,audiosronnx as a;t=open('docs/denoising.md').read();m=[d for d in a.available_denoisers() if '## '+d not in t];print(m);assert not m"
 see: docs/index.md
@@ -44,15 +44,20 @@ The board below gives the measured size of each engine it scores.
 
 ## Measured board
 
-Every denoiser is scored on the first `--limit` paired files of the **VoiceBank+DEMAND**
-test set — real recorded noise, the same files for every engine. The published board
-(`benchmarks/results/published/denoise.summary.json`) holds 4 files and 2 engines
-(`dpdfnet`, `gtcrn`), scored with the `speechonnxmetrics` library.
-The board is reproducible: `python -m benchmarks.run --kind denoise` regenerates it,
-and `benchmarks/render.py` writes the table below. **DNSMOS OVRL** (a no-reference
-perceptual MOS) is the headline; SI-SDR and STOI report waveform fidelity against the
-clean reference. Read the two together — a metric-GAN can raise perceptual MOS while
-moving the waveform away from the reference, and only the pair reveals that.
+The board scores each engine on the same clips of the **VoiceBank-DEMAND** test set, which
+has two speakers: as published, mixed again at 0, 5, 10 and 20 dB SNR, and with no noise.
+[benchmark.md](benchmark.md) gives the conditions, the metrics and the commands. A table
+marked **Provisional** comes from 2 to 4 clips, earlier engine versions and an earlier
+metrics version. Do not choose an engine from it.
+
+```bash
+python -m benchmarks.run --engine input --condition noisy
+python -m benchmarks.run --engine gtcrn --condition noisy
+python -m benchmarks.render
+```
+
+Read the metrics together. A metric-GAN can raise the perceptual score while it moves the
+waveform away from the reference.
 
 <!-- benchmark:denoise:start -->
 
@@ -67,9 +72,8 @@ Higher is better except columns marked ↓. Non-reference MOS (DNSMOS, SIGMOS) s
 
 <!-- benchmark:denoise:end -->
 
-The restoration engine `voicefixer` also runs on a compound-degradation board (noise +
-reverb + band loss stacked), where it is scored as a holistic restorer rather than a
-plain denoiser:
+The restoration engine `voicefixer` also runs on the `restore` condition (noise, reverb and
+band loss together) on VCTK clips:
 
 <!-- benchmark:enhance:start -->
 
@@ -86,12 +90,12 @@ Higher is better except columns marked ↓. Non-reference MOS (DNSMOS, SIGMOS) s
 ## Recommendations
 
 If you only read one line: **use `dpdfnet`**. It needs no optional dependencies, covers
-8/16/48 kHz, and is among the strongest measured here.
+8/16/48 kHz, and scored high in the Provisional tables, which do not decide between engines.
 
 | If you want… | Use | Why |
 |---|---|---|
-| a sensible default | **dpdfnet** | no extra deps, all three rates, top-tier measured gain |
-| the best fullband quality | **mossformer2** | strongest 48 kHz; keeps content above 8 kHz |
+| a sensible default | **dpdfnet** | no extra deps, all three rates |
+| the best fullband quality | **mossformer2** | 48 kHz model; keeps content above 8 kHz |
 | a metric-GAN with an attention backbone | **mossformergan** | optimises a perceptual metric |
 | a small footprint | **gtcrn** | ultra-light, on-device (536 KB on the board) |
 | a *spectral* model that predicts phase | **mpsenet** | predicts magnitude and phase in parallel |
@@ -114,7 +118,7 @@ be able to run.
 ## Choosing
 
 **Start with `dpdfnet`.** It is the default, needs no optional dependencies, covers 8, 16
-and 48 kHz, and is among the strongest measured here.
+and 48 kHz, and scored high in the Provisional tables, which do not decide between engines.
 
 Then adjust:
 
@@ -176,7 +180,8 @@ One engine keeps each graph that it loads, so calls at different rates do not lo
 again. Threads can share the engine. Use the rate that `denoise` returns. The
 `sample_rate` property gives the rate of the last call, and 48000 before the first call.
 
-The measured board scores `dpdfnet2_48khz` on 16 kHz input.
+The [measured board](#measured-board) scores `dpdfnet` without `model=`, and `dpdfnet2_48khz`
+as the row `dpdfnet-48k`. A table marked Provisional scores `dpdfnet2_48khz` in its `dpdfnet` row.
 
 ```python
 load_denoise("dpdfnet", model="dpdfnet8")        # 16 kHz, highest quality

@@ -1,56 +1,42 @@
-"""Regression floor for the benchmark board — opt-in, not part of the default suite.
+"""Regression floor for the benchmark board, opt-in: ``pytest -m benchmark``.
 
-This test downloads engine weights and streams gold audio from HuggingFace, so it
-is gated behind the ``benchmark`` marker and skipped by the default run
-(``addopts = -m 'not benchmark'`` in pyproject). Run it deliberately::
-
-    pytest -m benchmark test/test_benchmark_floor.py
-
-It re-runs each track's default engine at the seed and limit recorded in
-``benchmarks/floors.json`` and asserts the primary metric has not fallen below
-``floor - epsilon``. A red result means a real regression: a model swap, a DSP
-change, or a metrics-library change moved the number. Investigate before touching
-the floor, and only ever raise it.
+It downloads weights and audio. It scores the first clips of each engine in
+``benchmarks/floors.json`` again. A clip must not score below its row in the published
+result file, less ``epsilon``, and the mean must not score below the floor, less
+``epsilon``. A red result is a real regression: a model, the DSP or the metrics library
+moved the number. A track with neither is skipped.
 """
 from __future__ import annotations
 
 import json
+import statistics
 from pathlib import Path
 
 import pytest
 
-FLOORS_PATH = Path(__file__).resolve().parent.parent / "benchmarks" / "floors.json"
-
 pytestmark = pytest.mark.benchmark
 
-
-def _floors() -> dict:
-    return json.loads(FLOORS_PATH.read_text())
+FLOORS = json.loads((Path(__file__).resolve().parent.parent / "benchmarks" / "floors.json").read_text())
 
 
-@pytest.mark.parametrize("track", ["denoise", "sr", "enhance"])
-def test_default_engine_meets_floor(track: str) -> None:
+@pytest.mark.parametrize("track", FLOORS["tracks"], ids=lambda t: f"{t['engine']}-{t['condition']}")
+def test_default_engine_keeps_its_scores(track, tmp_path):
     pytest.importorskip("speechonnxmetrics")
-    pytest.importorskip("datasets")
-    from benchmarks import harness
+    pytest.importorskip("pyarrow")
+    from benchmarks import results, run
 
-    cfg = _floors()
-    spec = cfg["tracks"][track]
-    eps = cfg["epsilon"]
+    engine, condition, key = track["engine"], track["condition"], track["key"]
+    published = results.published_floor(run.OUT_DIR, condition, engine, key)
+    floor, epsilon = track["floor"], FLOORS["epsilon"]
+    if published is None and floor is None:
+        pytest.skip("no result is published and no floor is set")
+    threads = published[0]["threads"] if published else run.DEFAULT_THREADS
 
-    summary, _results = harness.run_board(
-        track,
-        engines=[spec["engine"]],
-        limit=cfg["limit"],
-        seed=cfg["seed"],
-        input_rate=cfg["input_rate"],
-        skip_nc=False,
-    )
-    row = next(e for e in summary["engines"] if e["alias"] == spec["engine"])
-    assert row["status"] == "ok", f"{spec['engine']} unavailable: {row['note']}"
-    value = row["metrics"].get(spec["primary"])
-    assert value is not None, f"{spec['primary']} not scored for {spec['engine']}"
-    assert value >= spec["floor"] - eps, (
-        f"{track} default {spec['engine']} {spec['primary']}={value:.3f} fell below "
-        f"floor {spec['floor']} - {eps}"
-    )
+    _, rows = results.read(run.run(engine, condition, tmp_path, limit=FLOORS["clips"], threads=threads))
+    for row in rows:
+        assert row["scores"][key] is not None, row["errors"]
+        if published:
+            assert row["id"] in published[1], f"the published result has no score for {row['id']}"
+            assert row["scores"][key] >= published[1][row["id"]] - epsilon, row["id"]
+    if floor is not None:
+        assert statistics.fmean(row["scores"][key] for row in rows) >= floor - epsilon

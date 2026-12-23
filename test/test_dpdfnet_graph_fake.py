@@ -218,14 +218,16 @@ def test_cli_reports_the_rate_it_wrote(graphs, tmp_path, capsys):
     assert "(8000 Hz)" in capsys.readouterr().out
 
 
-def test_board_scores_the_48k_checkpoint(graphs):
-    """The published denoise board feeds 16 kHz audio to ``dpdfnet2_48khz``."""
-    from benchmarks import harness
+@pytest.mark.parametrize("row, rate, graph", [
+    ("dpdfnet", 16000, "dpdfnet2.onnx"),  # as users get it
+    ("dpdfnet-48k", 48000, "dpdfnet2_48khz_hr.onnx"),
+])
+def test_board_rows_of_dpdfnet(graphs, row, rate, graph):
+    from benchmarks import run
 
-    engine = harness._load_engine("dpdfnet", "denoise", None, None)
-    _, rate = engine.denoise(_tone(16000, 0.1), 16000)
-    assert rate == 48000
-    assert graphs.loaded == ["dpdfnet2_48khz_hr.onnx"]
+    call = run._load(row, "noisy", None)
+    assert call(_tone(16000, 0.1), 16000)[1] == rate
+    assert graphs.loaded == [graph]
 
 
 def test_list_does_not_give_dpdfnet_one_rate(capsys):

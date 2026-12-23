@@ -43,3 +43,4 @@ print(rate, wide_rate, wide.shape)
 | [custom-engines.md](custom-engines.md) | Register your own engine |
 | [conversion.md](conversion.md) | How the ONNX graphs are made and checked |
 | [not-shipped.md](not-shipped.md) | Models that were checked and refused, with the reasons |
+| [benchmark.md](benchmark.md) | The measured board: conditions, clip sets, metrics and commands |

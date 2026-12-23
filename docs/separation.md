@@ -97,6 +97,23 @@ The default diarizer is `speakeronnx.load_diarizer()`: NVIDIA `diar_streaming_so
 
 The test clip `test/resources/two_voices.flac` joins three LibriSpeech utterances (CC-BY-4.0, [openslr.org/12](https://www.openslr.org/12)): 1272-128104-0000, 2277-149896-0002 and 1272-128104-0001. The second speaker talks from 5.86 s to 10.69 s.
 
+## Measured board
+
+The board scores separation on two VCTK speakers at equal power, the `sep0db` condition of
+[benchmark.md](benchmark.md).
+
+```bash
+python -m benchmarks.run --engine input --condition sep0db
+python -m benchmarks.run --engine mossformer2ss --condition sep0db
+python -m benchmarks.render
+```
+
+<!-- benchmark:separate:start -->
+
+No result is published.
+
+<!-- benchmark:separate:end -->
+
 ## Export
 
 `conversion/export_mossformer2ss.py` writes `mossformer2_ss_16k.onnx` with the input `mix[1, 32000]` and the output `sources[1, 2, 32000]`. It compares PyTorch and ONNX Runtime on full and zero-padded windows, and fails when the error is above 1e-3 of the peak or the SI-SDR is below 70 dB ([conversion](conversion.md#groupnorm-over-a-long-sequence-loses-fp32-precision)). The `Export ONNX` workflow runs the script on a CPU runner and attaches the graph as an artifact.
