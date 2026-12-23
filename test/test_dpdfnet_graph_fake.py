@@ -220,10 +220,10 @@ def test_cli_reports_the_rate_it_wrote(graphs, tmp_path, capsys):
 
 def test_board_scores_the_48k_checkpoint(graphs):
     """The published denoise board feeds 16 kHz audio to ``dpdfnet2_48khz``."""
-    from benchmarks import harness
+    from benchmarks import run
 
-    engine = harness._load_engine("dpdfnet", "denoise", None, None)
-    _, rate = engine.denoise(_tone(16000, 0.1), 16000)
+    call = run._load("dpdfnet", "noisy", None)
+    _, rate = call(_tone(16000, 0.1), 16000)
     assert rate == 48000
     assert graphs.loaded == ["dpdfnet2_48khz_hr.onnx"]
 

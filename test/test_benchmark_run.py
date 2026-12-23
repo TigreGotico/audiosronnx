@@ -1,0 +1,186 @@
+"""One engine run, resume, parts, merge and statistics, with a fake engine and no network."""
+import json
+import sys
+import types
+
+import numpy as np
+import pytest
+
+from benchmarks import clips, results, run, score
+
+SR = 16000
+MANIFEST = {"set": "voicebank", "dataset": "d", "revision": "r", "seed": 3,
+            "clips": [{"id": f"p1_{i:03d}"} for i in range(7)]}
+
+
+def _clips(manifest, positions, cache_dir):
+    for p in positions:
+        clean = (0.1 * np.random.default_rng(p).standard_normal(SR)).astype(np.float32)
+        yield clips.Clip(p, manifest["clips"][p]["id"], SR, clean, noisy=clean * 1.1)
+
+
+@pytest.fixture
+def bench(monkeypatch, tmp_path):
+    """Run a fake engine. Its calls on clips are counted, and time and memory are fixed."""
+    calls = []
+    failing = set()
+
+    def load(engine, condition, threads):
+        def call(audio, sr):
+            calls.append(len(audio))
+            if len(calls) - 1 in failing:
+                raise RuntimeError("boom")
+            return [audio], sr
+
+        return call
+
+    monkeypatch.setattr(run, "load_manifest", lambda name, folder: MANIFEST)
+    monkeypatch.setattr(run, "load_clips", _clips)
+    monkeypatch.setattr(run, "_load", load)
+    monkeypatch.setattr(run, "_versions", lambda: {"audiosronnx": "1"})
+    monkeypatch.setattr(run, "_commit", lambda: "abc")
+    monkeypatch.setattr(run, "_cpu_name", lambda: "cpu A")
+
+    def go(out, engine="gtcrn", **kwargs):
+        ticks = iter(range(10000))
+        return run.run(engine, "noisy", out, clock=lambda: next(ticks) / 2, peak_mb=lambda: 100.0,
+                       scorer=lambda condition, outputs, *a: ({"m": float(outputs[0][0])}, {}), **kwargs)
+
+    go.calls, go.failing = calls, failing
+    return go
+
+
+def test_a_run_writes_a_header_and_the_clips_in_order(bench, tmp_path):
+    header, rows = results.read(bench(tmp_path))
+    assert (header["engine"], header["condition"], header["threads"]) == ("gtcrn", "noisy", 4)
+    assert [r["id"] for r in rows] == [c["id"] for c in MANIFEST["clips"]]
+    assert rows[0]["proc_s"] == 0.5 and rows[0]["load_s"] == 0.5 and rows[0]["cpu"] == "cpu A"
+
+
+def test_a_cut_last_line_is_scored_again(bench, tmp_path):
+    full = bench(tmp_path / "full").read_bytes()
+    path = bench(tmp_path / "cut")
+    lines = full.splitlines(keepends=True)
+    path.write_bytes(b"".join(lines[:4]) + lines[4][:20])
+    bench.calls.clear()
+    assert bench(tmp_path / "cut").read_bytes() == full
+    # one warm-up call and the four clips that the file did not hold
+    assert len(bench.calls) == 5
+
+
+def test_a_run_does_not_resume_another_run(bench, tmp_path):
+    bench(tmp_path)
+    with pytest.raises(SystemExit, match="threads differ"):
+        bench(tmp_path, threads=2)
+
+
+def test_merged_parts_are_the_file_of_one_run(bench, tmp_path):
+    full = bench(tmp_path / "full").read_bytes()
+    parts = [bench(tmp_path / "split", part=(i, 3)) for i in (3, 1, 2)]
+    assert [p.name for p in parts] == [f"gtcrn.part{i}of3.jsonl" for i in (3, 1, 2)]
+    results.merge(tmp_path / "merged.jsonl", parts)
+    assert (tmp_path / "merged.jsonl").read_bytes() == full
+
+
+def test_parts_of_different_runs_do_not_merge(bench, tmp_path):
+    parts = [bench(tmp_path, part=(1, 2)), bench(tmp_path, part=(2, 2), threads=2)]
+    with pytest.raises(SystemExit, match="headers differ"):
+        results.merge(tmp_path / "merged.jsonl", parts)
+
+
+def test_a_failed_clip_stays_in_the_file_with_its_reason(bench, tmp_path):
+    bench.failing.add(2)  # call 0 is the warm-up
+    _, rows = results.read(bench(tmp_path))
+    bad = [r for r in rows if r["errors"]]
+    assert [r["id"] for r in bad] == ["p1_001"]
+    assert bad[0]["proc_s"] is None and set(bad[0]["scores"].values()) == {None}
+    assert bad[0]["errors"]["si_sdr"] == "engine: RuntimeError: boom"
+    assert len(rows) == 7
+
+
+def test_an_engine_refuses_a_condition_of_another_kind(bench, tmp_path):
+    with pytest.raises(SystemExit, match="gtcrn is a denoise engine"):
+        run.run("gtcrn", "sr8k", tmp_path)
+
+
+def _result(values, cpus=None, errors=None):
+    header = {"condition": "noisy", "manifest_sha256": "h"}
+    rows = [{"id": str(i), "cpu": (cpus or ["A"] * len(values))[i], "audio_s": 2.0, "proc_s": 1.0 + i,
+             "load_s": 0.5, "peak_mb": 10.0 * i, "scores": {"m": v},
+             "errors": {} if v is not None else {"m": "boom"}} for i, v in enumerate(values)]
+    return header, rows
+
+
+def test_the_difference_to_the_input_is_paired_clip_by_clip():
+    entry = results.summarize(_result([3.0, None, 5.0, 4.0]), _result([1.0, 2.0, None, 3.0]))["m"]
+    assert (entry["n"], entry["mean"]) == (3, 4.0)
+    assert (entry["pairs"], entry["unpaired"], entry["diff"]) == (2, 2, 1.5)
+    assert entry["failed"] == {"boom": 1}
+    assert 1.0 <= entry["diff_low"] <= entry["diff_high"] <= 2.0
+
+
+def test_a_baseline_of_other_clips_is_refused():
+    other = ({"condition": "noisy", "manifest_sha256": "x"}, [])
+    with pytest.raises(ValueError, match="manifest_sha256"):
+        results.summarize(_result([1.0]), other)
+
+
+def test_the_interval_is_seeded_and_holds_the_mean():
+    mean, low, high = results.bootstrap([1.0, 2.0, 3.0, 4.0, 5.0])
+    assert (mean, low, high) == results.bootstrap([1.0, 2.0, 3.0, 4.0, 5.0])
+    assert 1.0 < low < mean == 3.0 < high < 5.0
+    assert results.bootstrap([2.0, 2.0]) == (2.0, 2.0, 2.0)
+
+
+def test_speed_uses_the_rows_of_one_cpu():
+    _, rows = _result([1.0, 1.0, 1.0], cpus=["B", "A", "A"])
+    assert results.speed(rows) == {"cpu": "A", "clips": 2, "rtf": 1.25, "load_s": 0.5, "peak_mb": 20.0}
+
+
+@pytest.fixture
+def metrics(monkeypatch):
+    """Stand in for speechonnxmetrics: every metric is minus the mean squared error."""
+    failing = {}
+
+    def score_batch(audios, names, refs=None, sr=None):
+        row, errors = {}, {}
+        for name in names:
+            value = -float(np.mean((audios[0] - refs[0]) ** 2)) if refs else 3.0
+            if name in failing:
+                row[name], errors[name] = None, failing[name]
+            elif name == "dnsmos":
+                row.update({f"dnsmos.{head}": value for head in ("ovrl", "sig", "bak")})
+            else:
+                row[f"{name}.ovrl" if name == "sigmos" else name] = value
+        if errors:
+            row["_errors"] = errors
+        return [row]
+
+    fake = types.ModuleType("speechonnxmetrics")
+    fake.score_batch = score_batch
+    speaker = types.ModuleType("speechonnxmetrics.speaker")
+    speaker.speaker_similarity = lambda *a, **k: 0.9
+    monkeypatch.setitem(sys.modules, "speechonnxmetrics", fake)
+    monkeypatch.setitem(sys.modules, "speechonnxmetrics.speaker", speaker)
+    return failing
+
+
+def test_each_failed_metric_keeps_its_reason_and_the_others_their_scores(metrics):
+    metrics.update(dnsmos="no model", stoi="too short")
+    audio = np.zeros(SR, dtype=np.float32)
+    scores, errors = score.score("noisy", [audio], SR, [audio], SR, audio, SR)
+    assert sorted(scores) == sorted(score.keys("noisy"))
+    assert errors == {"dnsmos.ovrl": "no model", "dnsmos.sig": "no model", "dnsmos.bak": "no model",
+                      "stoi": "too short"}
+    assert scores["estoi"] == 0.0 and scores["speaker_similarity"] == 0.9
+
+
+def test_separation_takes_the_best_order_of_the_outputs(metrics):
+    first, second = (np.random.default_rng(i).standard_normal(SR).astype(np.float32) * 0.1 for i in (1, 2))
+    mixture = first + second
+    scores, errors = score.score("sep0db", [second, first], SR, [first, second], SR, mixture, SR)
+    # the outputs are the references in the other order, so both errors are zero
+    expected = np.mean([np.mean((mixture - ref) ** 2) for ref in (first, second)])
+    assert not errors
+    assert scores["si_sdri"] == pytest.approx(expected, rel=1e-5)
+    assert scores["estoi"] == 0.0
