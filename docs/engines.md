@@ -200,7 +200,8 @@ sr = load_sr("callenhancer", chunk_seconds=60)   # window very long calls
 - `chunk_seconds`: `0` (default) runs one length-invariant pass. A positive value windows
   the audio with a 2 s crossfaded overlap, trading a little seam overhead for much lower
   peak memory on long calls, since attention is O(T²). The smallest positive value is
-  `4`. A smaller, negative or non-finite value raises `ValueError`. The compute is about
+  `4`. A smaller, negative or non-finite value raises `ValueError`. The value is rounded to a
+  whole feature frame of 20 ms. The compute is about
   `chunk_seconds / (chunk_seconds - 2)` times that of one pass. That is 2 times at `4` and
   1.03 times at `60`.
 

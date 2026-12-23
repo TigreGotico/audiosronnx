@@ -93,14 +93,8 @@ def _fake_graphs(model, monkeypatch):
     model._dec = Graph(lambda hidden: np.full((1, 1, 960 * hidden.shape[2]), 0.5, np.float32))
 
 
-_PARTIAL = pytest.mark.xfail(strict=True, reason="issue 85: a partial frame is dropped")
-_OFF_GRID = pytest.mark.xfail(strict=True, reason="issue 85: windows off the feature frame grid")
-
-
 @pytest.mark.parametrize("n, chunk_seconds", [
-    (1, 0), (48000, 0),
-    *(pytest.param(*case, marks=_PARTIAL)
-      for case in [(1000, 0), (47999, 0), (48001, 0), (48319, 0), (16000 * 9 + 319, 4)])])
+    (1, 0), (1000, 0), (47999, 0), (48000, 0), (48001, 0), (48319, 0), (16000 * 9 + 319, 4)])
 def test_output_reaches_the_end_of_the_clip(monkeypatch, n, chunk_seconds):
     model = CallEnhancerAdapter(chunk_seconds=chunk_seconds)
     _fake_graphs(model, monkeypatch)
@@ -108,8 +102,7 @@ def test_output_reaches_the_end_of_the_clip(monkeypatch, n, chunk_seconds):
     np.testing.assert_allclose(out, np.full(3 * n, 0.97), atol=1e-5)
 
 
-@pytest.mark.parametrize("chunk_seconds", [
-    pytest.param(4.01, marks=_OFF_GRID), pytest.param(4.03, marks=_OFF_GRID), 5.0])
+@pytest.mark.parametrize("chunk_seconds", [4.01, 4.03, 5.0])
 def test_chunked_tone_keeps_its_phase(monkeypatch, chunk_seconds):
     """One period of 50 Hz is one feature frame. Each window lays its tone on its own frames."""
     def tone(samples):
