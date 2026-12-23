@@ -80,7 +80,11 @@ def istft(
     spec: np.ndarray, n_fft: int, hop_size: int, win_size: int,
     center: bool = True, length: int | None = None, window: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Inverse of :func:`stft`, matching ``torch.istft`` (window-envelope normalised)."""
+    """Inverse of :func:`stft`, matching ``torch.istft`` (window-envelope normalised).
+
+    With ``center=True``, a ``length`` beyond the last whole hop is synthesised from the
+    frames up to their end; only samples that no frame covers are zero.
+    """
     spec = np.asarray(spec, dtype=np.complex128)
     win = _resolve_window(window, win_size, n_fft)
     n_freq, n_frames = spec.shape
@@ -98,11 +102,8 @@ def istft(
     win_sq = np.where(win_sq > 1e-11, win_sq, 1.0)
     ola = ola / win_sq
 
-    if center:
-        ola = ola[n_fft // 2: len(ola) - n_fft // 2]
-    if length is not None:
-        if len(ola) > length:
-            ola = ola[:length]
-        elif len(ola) < length:
-            ola = np.pad(ola, (0, length - len(ola)))
-    return ola.astype(np.float32)
+    start = n_fft // 2 if center else 0
+    if length is None:
+        length = out_len - 2 * start
+    ola = ola[start:start + length]
+    return np.pad(ola, (0, length - len(ola))).astype(np.float32)
