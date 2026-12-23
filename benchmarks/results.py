@@ -7,6 +7,10 @@ and ``scores`` with ``errors``.
 Join the parts of a split run; ``--limit`` is the one of the run::
 
     python -m benchmarks.results merge OUT PART... [--limit N]
+
+Compare two engines under one condition, clip by clip::
+
+    python -m benchmarks.results compare A.jsonl B.jsonl
 """
 from __future__ import annotations
 
@@ -86,6 +90,11 @@ def merge(out: Path, parts: list[Path], manifest_dir: Path = MANIFEST_DIR, limit
     write(out, headers[0], sorted(rows.values(), key=lambda row: row["n"]))
 
 
+#: below this count an interval is not given: at 10 pairs a 95 % interval holds the true
+#: mean in about 92 % of trials
+MIN_PAIRS = 20
+
+
 def bootstrap(values: list[float], seed: int = 0, resamples: int = 10000) -> tuple[float, float, float]:
     """``(mean, low, high)``: the mean and its 95 % percentile bootstrap interval."""
     x = np.asarray(values, dtype=np.float64)
@@ -97,13 +106,16 @@ def bootstrap(values: list[float], seed: int = 0, resamples: int = 10000) -> tup
 def summarize(result: tuple[dict, list[dict]], baseline: tuple[dict, list[dict]]) -> dict:
     """For each score key, the mean over clips and the paired difference to ``baseline``.
 
-    ``baseline`` is the result of engine ``input`` under the same condition. A pair is left
-    out when one of its sides has no score; ``unpaired`` counts those clips.
+    ``baseline`` is the result of engine ``input`` under the same condition, or of another
+    engine to compare with. A pair is left out when one of its sides has no score;
+    ``unpaired`` counts those clips. An interval needs ``MIN_PAIRS`` values.
     """
     (header, rows), (base_header, base_rows) = result, baseline
     for key in ("condition", "manifest_sha256"):
         if header[key] != base_header[key]:
             raise ValueError(f"the baseline has another {key}")
+    if header["versions"]["speechonnxmetrics"] != base_header["versions"]["speechonnxmetrics"]:
+        raise ValueError("the baseline has another speechonnxmetrics version")
     base = {row["id"]: row["scores"] for row in base_rows}
     summary = {}
     for key in sorted({k for row in rows for k in row["scores"]}):
@@ -111,12 +123,31 @@ def summarize(result: tuple[dict, list[dict]], baseline: tuple[dict, list[dict]]
         diffs = [value - base[i][key] for i, value in scored.items() if base.get(i, {}).get(key) is not None]
         entry = {"n": len(scored), "pairs": len(diffs), "unpaired": len(rows) - len(diffs),
                  "failed": dict(Counter(row["errors"][key] for row in rows if key in row["errors"]))}
-        if scored:
-            entry["mean"], entry["low"], entry["high"] = bootstrap(list(scored.values()))
-        if diffs:
-            entry["diff"], entry["diff_low"], entry["diff_high"] = bootstrap(diffs)
+        for name, values in (("", scored.values()), ("diff", diffs)):
+            if not values:
+                continue
+            mean, low, high = bootstrap(list(values))
+            entry[name or "mean"] = mean
+            if len(values) >= MIN_PAIRS:
+                entry[f"{name}_low" if name else "low"], entry[f"{name}_high" if name else "high"] = low, high
         summary[key] = entry
     return summary
+
+
+def compare(a: Path, b: Path) -> str:
+    """A table of engine ``a`` against engine ``b``."""
+    first, second = read(a), read(b)
+    of_a, of_b = summarize(first, second), summarize(second, first)
+    names = first[0]["engine"], second[0]["engine"]
+    lines = [f"| metric | {names[0]} | {names[1]} | {names[0]} - {names[1]} [95 %] | pairs |",
+             "| --- | --- | --- | --- | --- |"]
+    for key, entry in of_a.items():
+        means = [f"{s[key]['mean']:.3f}" if "mean" in s.get(key, {}) else "-" for s in (of_a, of_b)]
+        diff = f"{entry['diff']:+.3f}" if "diff" in entry else "-"
+        if "diff_low" in entry:
+            diff += f" [{entry['diff_low']:+.3f}, {entry['diff_high']:+.3f}]"
+        lines.append(f"| {key} | {means[0]} | {means[1]} | {diff} | {entry['pairs']} |")
+    return "\n".join(lines)
 
 
 def speed(rows: list[dict]) -> dict:
@@ -147,13 +178,16 @@ def published_floor(published: Path, condition: str, engine: str, key: str) -> O
 
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["merge"])
-    ap.add_argument("out", type=Path)
-    ap.add_argument("parts", type=Path, nargs="+")
+    ap.add_argument("command", choices=["merge", "compare"])
+    ap.add_argument("paths", type=Path, nargs="+", help="merge: OUT PART...; compare: A B")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--manifests", type=Path, default=MANIFEST_DIR)
     args = ap.parse_args(argv)
-    merge(args.out, args.parts, args.manifests, args.limit)
+    if args.command == "merge":
+        merge(args.paths[0], args.paths[1:], args.manifests, args.limit)
+    else:
+        a, b = args.paths
+        print(compare(a, b))
     return 0
 
 

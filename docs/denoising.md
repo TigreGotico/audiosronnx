@@ -179,7 +179,8 @@ One engine keeps each graph that it loads, so calls at different rates do not lo
 again. Threads can share the engine. Use the rate that `denoise` returns. The
 `sample_rate` property gives the rate of the last call, and 48000 before the first call.
 
-The measured board scores `dpdfnet2_48khz` on 16 kHz input.
+The [measured board](#measured-board) scores `dpdfnet` without `model=`, and `dpdfnet2_48khz`
+as the row `dpdfnet-48k`. A table marked Provisional scores `dpdfnet2_48khz` in its `dpdfnet` row.
 
 ```python
 load_denoise("dpdfnet", model="dpdfnet8")        # 16 kHz, highest quality

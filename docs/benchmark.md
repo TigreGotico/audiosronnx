@@ -10,12 +10,17 @@ see: docs/index.md
 The benchmark scores one engine under one condition on fixed clips, with `speechonnxmetrics`.
 The engine `input` returns the audio as it gets it. It is the baseline of every difference.
 
+A row with an engine name scores the engine as `load_denoise`, `load_sr` or `load_separate`
+gives it. So `dpdfnet` chooses its graph from the input. The row `dpdfnet-48k` is the fixed
+checkpoint `dpdfnet2_48khz`.
+
 ## Commands
 
 Run the commands from a clone of the repository.
 
 ```bash
 uv pip install -e '.[benchmark]'
+uv pip install -e '.[benchmark,deepfilternet]'   # for the deepfilternet rows
 
 # name the clips of a set, once, and commit the manifest
 python -m benchmarks.clips --set voicebank --n 100 --seed 1234
@@ -31,12 +36,14 @@ python -m benchmarks.render
 
 `run` writes `benchmarks/results/published/<condition>/<engine>.jsonl`. Give `--out` for a
 trial run. A run that stops continues at the next clip. It refuses a file that another
-manifest, version, commit or thread count made.
+manifest, version, commit or thread count made. The commit ends in `-dirty` when the code
+differs from it.
 
 | Option | Effect |
 | :--- | :--- |
 | `--limit N` | score the first N clips of the manifest |
-| `--threads N` | engine threads and CPU cores (default 4) |
+| `--threads N` | engine threads, BLAS threads and CPU cores (default 4) |
+| `--retry-failed` | score the clips with an error again |
 | `--part i/n` | score every n-th clip, from the i-th |
 
 Join the parts of a split run into the file of one run:
@@ -44,6 +51,18 @@ Join the parts of a split run into the file of one run:
 ```bash
 python -m benchmarks.results merge OUT.jsonl PART1.jsonl PART2.jsonl
 ```
+
+The merge refuses parts that lack a clip of the manifest, and names the clips. For a run
+with `--limit N`, give the same `--limit`.
+
+Compare two engines under one condition, for example to choose a default:
+
+```bash
+python -m benchmarks.results compare A.jsonl B.jsonl
+```
+
+It gives the difference of the two engines, clip by clip, with its own interval. Do not
+compare two engines by their intervals against `input`.
 
 `pytest -m benchmark` scores the first clips of the default engines again and compares them
 with the published rows. It skips while no result is published.
@@ -59,6 +78,8 @@ with the published rows. It skips while no result is published.
 | `sr8k`, `sr16k` | `vctk` | the clip at 8 or 16 kHz | bandwidth extension |
 | `sep0db` | `vctk_pairs` | two speakers at equal power | separation |
 
+- The room of `restore` is synthetic. Its direct-to-reverberant ratio is from 0 to 10 dB,
+  chosen by the seed for each clip.
 - The SNR is over the whole clip, not over active speech.
 - The noise of an `snr` condition is the residual of the clip: noisy minus clean, scaled to the SNR.
 - The `sr` conditions use the resampler of the package. It is at about -15 dB just above the new
@@ -78,7 +99,10 @@ A result on `voicebank` describes two voices.
 
 The manifest holds the dataset revision, the seed and the clip ids. A manifest that is made
 again can differ, because numpy does not promise the same `Generator` stream in a later
-version. The committed manifest is the reference.
+version.
+
+Clips of one speaker are not independent, but the bootstrap treats them so. The intervals are
+then too narrow. This matters most on `voicebank`, which has two voices.
 
 ## Metrics
 
@@ -92,6 +116,12 @@ version. The committed manifest is the reference.
 Higher is better, except for LSD, mel-L1 and MCD. SI-SDR is at most 100 dB, so under `clean`
 read the mean and not the difference.
 
+- SIGMOS gets 48 kHz audio. Under `restore`, the other metrics get 16 kHz audio.
+- LSD and mel-L1 grow with a difference of level, so the output first gets the RMS level of
+  the reference. The other metrics get the output as it is.
+- An output whose length differs from the reference by more than 1 % has no score for that
+  clip.
+
 Speaker similarity is `speechonnxmetrics.speaker.speaker_similarity`. It uses the model
 `wespeaker-resnet34` (`Wespeaker/wespeaker-voxceleb-resnet34-LM`, CC BY 4.0).
 
@@ -99,14 +129,21 @@ Speaker similarity is `speechonnxmetrics.speaker.speaker_similarity`. It uses th
 
 - **Difference to input** is the mean, over clips, of the engine score minus the `input` score of
   the same clip. The brackets give its 95 % bootstrap interval. **Pairs** is the number of clips
-  with both scores.
+  with both scores. Below 20 pairs there is no interval.
 - **Scored** and **Failed** count the clips with and without a score. The reason of each
   failure is below the table. A failed clip is not in the mean.
+- **Delay ms** is the median delay of the output against the reference, from the peak of their
+  cross-correlation. It is not corrected, so a metric against the reference sees a late
+  output. A `*` marks a median above 1 ms. A generative engine can give a peak that does not
+  show a delay.
+- A table takes runs of the whole manifest only, with the metrics version and thread count
+  of `input`. `render` names each file that it leaves out.
 - **Median RTF** is processing time divided by input duration. Speed and memory come from the
   clips of one CPU, which the table names.
-- **Load s** is the time to a loaded engine with its model sessions. It holds no download. The
-  operating system file cache is warm.
-- **Peak MB** is the highest peak memory of the engine process up to a clip.
+- **Load s** is the time to build the engine and to make its model sessions. It holds no
+  download and no inference. The operating system file cache is warm.
+- **Peak MB** is the highest peak memory of the engine process up to a clip. A process of
+  its own fills the clip cache and the model cache.
 - **Model size** is the size of the model files. **Licence** is the licence of the weights.
 
 ---

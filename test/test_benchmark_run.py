@@ -214,14 +214,15 @@ def test_an_engine_refuses_a_condition_of_another_kind(bench, tmp_path):
 
 
 def _result(values, cpus=None, errors=None):
-    header = {"condition": "noisy", "manifest_sha256": "h"}
+    header = {"condition": "noisy", "manifest_sha256": "h", "versions": {"speechonnxmetrics": "1"}}
     rows = [{"id": str(i), "cpu": (cpus or ["A"] * len(values))[i], "audio_s": 2.0, "proc_s": 1.0 + i,
              "load_s": 0.5, "peak_mb": 10.0 * i, "scores": {"m": v},
              "errors": {} if v is not None else {"m": "boom"}} for i, v in enumerate(values)]
     return header, rows
 
 
-def test_the_difference_to_the_input_is_paired_clip_by_clip():
+def test_the_difference_to_the_input_is_paired_clip_by_clip(monkeypatch):
+    monkeypatch.setattr(results, "MIN_PAIRS", 2)
     entry = results.summarize(_result([3.0, None, 5.0, 4.0]), _result([1.0, 2.0, None, 3.0]))["m"]
     assert (entry["n"], entry["mean"]) == (3, 4.0)
     assert (entry["pairs"], entry["unpaired"], entry["diff"]) == (2, 2, 1.5)

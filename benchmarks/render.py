@@ -1,12 +1,15 @@
 """Render the result files into the docs, between HTML comment markers.
 
 ``python -m benchmarks.render`` reads ``results/published/<condition>/<engine>.jsonl`` and
-rewrites each ``<!-- benchmark:ID:start -->`` to ``<!-- benchmark:ID:end -->`` block. A block
-with no result stays as it is. The same files give the same text.
+rewrites each ``<!-- benchmark:ID:start -->`` to ``<!-- benchmark:ID:end -->`` block. A table
+takes whole runs only, with the manifest, metrics version and thread count of ``input``; each
+file that is left out is named. A block with no result stays as it is. The same files give the
+same text.
 """
 from __future__ import annotations
 
 import re
+import statistics
 from pathlib import Path
 
 from . import results
@@ -45,7 +48,18 @@ def _mean(entry: dict) -> str:
 def _diff(entry: dict) -> str:
     if "diff" not in entry:
         return "—"
+    if "diff_low" not in entry:
+        return f"{entry['diff']:+.3f}"
     return f"{entry['diff']:+.3f} [{entry['diff_low']:+.3f}, {entry['diff_high']:+.3f}]"
+
+
+def _delay(rows: list[dict]) -> str:
+    """The median delay, marked with ``*`` above 1 ms."""
+    delays = [row["delay_ms"] for row in rows if row["delay_ms"] is not None]
+    if not delays:
+        return "—"
+    median = statistics.median(delays)
+    return f"{median:.2f}" + (" \\*" if abs(median) > 1 else "")
 
 
 def _table(header: list[str], rows: list[list]) -> str:
@@ -53,11 +67,43 @@ def _table(header: list[str], rows: list[list]) -> str:
     return "\n".join("| " + " | ".join(str(c).replace("|", "\\|") for c in line) + " |" for line in lines)
 
 
+def _left_out(header: dict, rows: list[dict], baseline: dict) -> str:
+    """Why a run cannot stand in the table of ``baseline``; empty when it can."""
+    if len({row["id"] for row in rows}) != header["clips"]:
+        return f"{len(rows)} of {header['clips']} clips"
+    if header["manifest_sha256"] != baseline["manifest_sha256"]:
+        return "another manifest than input"
+    if header["versions"]["speechonnxmetrics"] != baseline["versions"]["speechonnxmetrics"]:
+        return "another speechonnxmetrics version than input"
+    if header["threads"] != baseline["threads"]:
+        return "another thread count than input"
+    return ""
+
+
 def _results(folder: Path) -> dict:
-    """``{engine: (header, rows)}`` of the whole runs of one condition."""
-    found = {path.stem: results.read(path) for path in sorted(folder.glob("*.jsonl"))
-             if not re.search(r"\.part\d+of\d+$", path.stem)}
-    return {engine: result for engine, result in found.items() if result[1]}
+    """``{engine: (header, rows)}`` of the runs of one condition that a table takes."""
+    found = {}
+    for path in sorted(folder.glob("*.jsonl")):
+        name = f"{folder.name}/{path.name}"
+        if re.search(r"\.part\d+of\d+$", path.stem):
+            print(f"{name}: left out, a part of a split run")
+            continue
+        header, rows = results.read(path)
+        if header is None:
+            print(f"{name}: left out, no header")
+            continue
+        if header["engine"] != path.stem:
+            raise ValueError(f"{name} holds the run of {header['engine']}")
+        found[path.stem] = header, rows
+    if "input" not in found:
+        return {}
+    baseline = found["input"][0]
+    for engine, (header, rows) in list(found.items()):
+        reason = _left_out(header, rows, baseline)
+        if reason:
+            print(f"{folder.name}/{engine}.jsonl: left out, {reason}")
+            del found[engine]
+    return found if "input" in found else {}
 
 
 def _condition(condition: str, found: dict) -> str:
@@ -75,10 +121,10 @@ def _condition(condition: str, found: dict) -> str:
         entry = summaries[engine][head]
         failed = sum(entry["failed"].values())
         if engine == "input":
-            main.append(["input (untouched)", "—", _mean(entry), "—", entry["n"], failed, *["—"] * 7])
+            main.append(["input (untouched)", "—", _mean(entry), "—", entry["n"], failed, *["—"] * 8])
             continue
         speed = results.speed(rows)
-        main.append([engine, _diff(entry), _mean(entry), entry["pairs"], entry["n"], failed,
+        main.append([engine, _diff(entry), _mean(entry), entry["pairs"], entry["n"], failed, _delay(rows),
                      "—" if speed["rtf"] is None else f"{speed['rtf']:.3f}", speed["cpu"], header["threads"],
                      f"{speed['load_s']:.2f}", f"{speed['peak_mb']:.0f}", _size(header["model_bytes"]),
                      header["license"]])
@@ -104,10 +150,12 @@ def _condition(condition: str, found: dict) -> str:
         f"Dataset `{first['dataset']}`, revision `{first['revision'][:10]}`, seed {first['seed']}. "
         f"Versions: {'; '.join(versions)}. Commit: {', '.join(f'`{c}`' for c in commits)}.",
         _table(["Engine", f"{_LABELS[head]}: difference to input [95 %]", "Mean", "Pairs", "Scored",
-                "Failed", "Median RTF", "CPU", "Threads", "Load s", "Peak MB", "Model size", "Licence"], main),
+                "Failed", "Delay ms", "Median RTF", "CPU", "Threads", "Load s", "Peak MB", "Model size", "Licence"], main),
         "Other metrics: the mean, then the difference to the input.",
         _table(["Engine", *(_LABELS[k] for k in others)], more),
     ]
+    if any(row[6].endswith("*") for row in main):
+        parts.insert(3, "\\* The median delay is above 1 ms. The metrics against the reference see the late output.")
     if failures:
         parts.append("Failed scores:\n\n" + "\n".join(failures))
     return "\n\n".join(parts)
@@ -130,11 +178,10 @@ def render_all(published: Path = PUBLISHED_DIR, repo: Path = REPO) -> list[Path]
         tables = []
         for condition in conditions:
             found = _results(published / condition)
-            if "input" in found and len(found) > 1:
+            if len(found) > 1:
                 tables.append(_condition(condition, found))
             else:
-                missing = "engine results" if "input" in found else "input.jsonl"
-                print(f"{marker}: no {missing} for {condition}")
+                print(f"{marker}: no {'engine results' if found else 'input.jsonl'} for {condition}")
         if not tables:
             print(f"{marker}: table in {document} left as it is")
             continue
