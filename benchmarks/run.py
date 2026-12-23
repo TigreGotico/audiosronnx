@@ -89,7 +89,7 @@ class _SizeProbe:
             module.resolve = self._original
 
     def total_bytes(self) -> Optional[int]:
-        files = [f for p in self.paths for f in (p, p + ".data") if os.path.isfile(f)]
+        files = {f for p in self.paths for f in (p, p + ".data") if os.path.isfile(f)}
         return sum(map(os.path.getsize, files)) if files else None
 
 

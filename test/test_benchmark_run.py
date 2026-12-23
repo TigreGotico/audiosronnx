@@ -399,3 +399,13 @@ def test_the_correlation_limit_keeps_the_delay_of_real_speech_in_noise():
     noisy = late + noise * (speech.std() / noise.std()) * 10 ** (5 / 20)  # -5 dB SNR
     delay, correlation = score._delay_ms(noisy, speech, rate)
     assert delay == 10.0 and correlation >= MIN_CORRELATION
+
+
+def test_a_weight_file_counts_once(tmp_path):
+    """An engine that resolves the ``.data`` file and its graph has both files once."""
+    graph, weights = tmp_path / "model.onnx", tmp_path / "model.onnx.data"
+    graph.write_bytes(b"g" * 3)
+    weights.write_bytes(b"w" * 5)
+    probe = run._SizeProbe()
+    probe.paths.update([str(graph), str(weights)])
+    assert probe.total_bytes() == 8
