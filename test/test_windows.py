@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from audiosronnx.engines import mossformergan, voicefixer
+from audiosronnx.engines import metadenoiser, mossformergan, voicefixer
 
 _VF = voicefixer._WINDOW_SAMPLES
 _VF_OVERLAP = voicefixer._OVERLAP_FRAMES * voicefixer._HOP
@@ -10,6 +10,9 @@ _VF_STRIDE = _VF - _VF_OVERLAP
 _MF = mossformergan._FRAMES
 _MF_OVERLAP = mossformergan._OVERLAP_FRAMES
 _MF_STRIDE = _MF - _MF_OVERLAP
+_MD = metadenoiser._WINDOW
+_MD_OVERLAP = metadenoiser._OVERLAP
+_MD_STRIDE = _MD - _MD_OVERLAP
 
 
 def _lengths(window, stride):
@@ -63,6 +66,28 @@ def test_voicefixer_clip_that_ends_with_a_window_keeps_the_plain_crossfade(monke
     np.testing.assert_allclose(out, expected, atol=1e-6)
 
 
+@pytest.mark.parametrize("n", [
+    pytest.param(n, marks=pytest.mark.xfail(strict=True, reason="nested window (#84)"))
+    if n > _MD else n for n in _lengths(_MD, _MD_STRIDE)])
+def test_metadenoiser_windows(monkeypatch, n):
+    x = (np.arange(n) / n).astype(np.float32)  # each value tells its position
+    windows = []
+
+    def identity(chunk):
+        windows.append((round(float(chunk[0]) * n), chunk.size))
+        return chunk
+
+    engine = metadenoiser.MetaDenoiserAdapter()
+    monkeypatch.setattr(engine, "_ensure_models", lambda: None)
+    monkeypatch.setattr(engine, "_run_window", identity)
+    out, _ = engine.denoise(x, metadenoiser._SR)
+    _assert_covers(windows, n, _MD)
+    assert out.size == n
+    np.testing.assert_allclose(out, x, atol=1e-6)
+    if n <= _MD:
+        assert np.array_equal(out, x)
+
+
 @pytest.mark.parametrize("total", _lengths(_MF, _MF_STRIDE))
 def test_mossformergan_windows(monkeypatch, total):
     # one spectrum frame holds its own number, so a block tells where it starts
@@ -90,7 +115,8 @@ def test_mossformergan_windows(monkeypatch, total):
     np.testing.assert_allclose(restored[0], spec, rtol=1e-9)
 
 
-@pytest.mark.parametrize("window, overlap", [(_VF, _VF_OVERLAP), (_MF, _MF_OVERLAP)])
+@pytest.mark.parametrize("window, overlap", [
+    (_VF, _VF_OVERLAP), (_MF, _MF_OVERLAP), (_MD, _MD_OVERLAP)])
 def test_weights_sum_to_one(window, overlap):
     from audiosronnx._windows import crossfade_windows
 
