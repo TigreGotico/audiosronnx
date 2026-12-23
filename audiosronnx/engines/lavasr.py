@@ -31,7 +31,7 @@ from audiosronnx.base import EngineEntry, SRModel, register_engine
 from audiosronnx.session import ModelFiles
 
 _HF_REPO = "OpenVoiceOS-Model-Exports/lavasr"
-_HF_REVISION = "b3df8a262cf44e59bf84a40b7084f4479ca566b4"
+_HF_REVISION = "03e0ac66c7e2d1daaed2706b6a97dca5938a70bc"
 _BACKBONE = "backbone.onnx"
 _SPEC_HEAD = "spec_head.onnx"
 _DENOISER = "denoiser_core.onnx"
