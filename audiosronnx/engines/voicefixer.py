@@ -20,13 +20,13 @@ it restores is invented, not recovered.
 
 Against upstream
 ----------------
-The delay is that of a vocoder made for frames without centring: the centre of such a
-frame lies half of the window, 1024 samples, after its start, and the frames here are
-centred. So this adapter drops the first 1024 samples of the vocoder output. Upstream
-drops half of the excess length, 882 to 1323 samples by the clip length, so its output
-starts at a different place for different lengths. A fixed cut does not. As upstream
-does, the adapter floors the STFT magnitude at 1e-4. A clip shorter than the window is
-padded with zeros, which upstream does not do.
+The vocoder output is about 1000 samples late against the input, measured on one speech
+clip. This adapter drops the first 1024 samples, half of the STFT window. A vocoder made
+for frames without centring would have this delay, but the upstream code does not confirm
+that cause. Upstream drops half of the excess length, 882 to 1323 samples by the clip
+length, so its output starts at a different place for different lengths. A fixed cut does
+not. As upstream does, the adapter floors the STFT magnitude at 1e-4. A clip shorter than
+the window is padded with zeros, which upstream does not do.
 
 Fixed window
 ------------

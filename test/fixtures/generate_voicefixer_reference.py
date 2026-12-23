@@ -10,8 +10,9 @@ The reference for ``test/test_voicefixer_upstream.py``. It holds:
 - ``excess``: the samples that the vocoder returns beyond the input length.
 
 Usage, with torch 2.5.1 (CPU; upstream needs ``torch.jit.script``), librosa 1.0.1,
-torchlibrosa 0.1.0, matplotlib and scipy installed, and a checkout of https://github.com/haoheliu/voicefixer at aae2253 on ``PYTHONPATH``. Upstream
-downloads its two checkpoints (625 MB) into ``~/.cache/voicefixer`` at the first import::
+torchlibrosa 0.1.0, matplotlib and scipy installed, and a checkout of
+https://github.com/haoheliu/voicefixer at aae2253 on ``PYTHONPATH``. Upstream downloads
+its two checkpoints (625 MB) into ``~/.cache/voicefixer`` at the first import::
 
     PYTHONPATH=voicefixer-checkout:. python test/fixtures/generate_voicefixer_reference.py
 """
