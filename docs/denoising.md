@@ -337,12 +337,14 @@ model, not audio processed with it. `voiceisolator` declares "other" upstream, a
 other denoiser here is MIT or Apache-2.0, so choose this one deliberately.
 
 The graph divides by the standard deviation of all that it reads. For a clip shorter than the window, the adapter
-adds zeros and then a tone at the Nyquist rate that keeps the deviation of the clip. With `dns48`, the output is that
-of upstream except in the last 40 ms.
+adds zeros and then a tone at the Nyquist rate that keeps the deviation of the clip. With `dns48`, on clips of 0.5,
+1, 3 and 9.9 s, the output is that of upstream except in the last 40 ms. `dns64` and `master64` are not compared with
+upstream at the true length of a clip. A clip longer than 10 s is normalised window by window, and upstream normalises
+the whole file.
 
 Demucs bakes its padding arithmetic into the trace, so the graphs take a fixed **10 s
-window** and the adapter slides that window with a crossfaded overlap. It is checked
-against upstream.
+window** and the adapter slides that window with a crossfaded overlap. The export compares
+each of the three graphs with torch on windows of 10 s.
 
 ## voiceisolator
 

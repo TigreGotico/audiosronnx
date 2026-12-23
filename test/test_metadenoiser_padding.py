@@ -29,5 +29,5 @@ def test_a_short_clip_keeps_its_standard_deviation_in_the_window(seconds):
     assert np.array_equal(out, clip)
     # zeros after the clip for longer than the look-ahead of the network
     assert np.array_equal(window[:n], clip) and not window[n:n + 1024].any()
-    # within 0.03 dB at 9.9 s, where the filler has little room, and exact below
+    # from 158975 samples up there is no room for a tone, and the level is up to 0.03 dB low
     assert np.std(window, ddof=1) == pytest.approx(np.std(clip, ddof=1), rel=1e-4)

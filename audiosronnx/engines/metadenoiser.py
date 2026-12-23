@@ -63,7 +63,8 @@ def _pad_to_window(clip: np.ndarray) -> np.ndarray:
 
     After ``_GUARD`` zeros comes a tone at the Nyquist rate, of the amplitude that gives
     the window the deviation of the clip. The network is causal, so the tone changes the
-    output of the clip through that deviation only.
+    output of the clip through that deviation only. A clip whose DC offset is large against
+    its deviation gets no tone, because the zeros alone already give more than that deviation.
     """
     padded = np.zeros(_WINDOW, dtype=np.float32)
     padded[:clip.size] = clip
