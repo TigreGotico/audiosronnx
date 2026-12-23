@@ -30,6 +30,10 @@ class ModelFiles:
         #: hold it around the check and the first load of the sessions
         self.lock = threading.Lock()
 
+    def __reduce__(self):  # a copy or a pickle of an engine gets its own lock
+        return type(self), (self.hf_repo, self.revision, self.providers, self.cache_dir,
+                            self.num_threads, self.default_threads)
+
     def path(self, name: str, explicit: Optional[str] = None) -> str:
         """``explicit`` when given, else the local path of ``name`` from the model repo."""
         return explicit or resolver.resolve(

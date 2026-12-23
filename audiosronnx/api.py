@@ -33,7 +33,6 @@ def load_sr(
     providers: Optional[List[str]] = None,
     cache_dir: Optional[str] = None,
     revision: Optional[str] = None,
-    num_threads: Optional[int] = None,
     **engine_kwargs,
 ) -> SRModel:
     """Load an audio super-resolution engine behind the unified :class:`SRModel` API.
@@ -43,9 +42,8 @@ def load_sr(
         providers: onnxruntime execution providers (default CPU).
         cache_dir: override the model download cache directory.
         revision: pin a HuggingFace revision for the model weights.
-        num_threads: ONNX Runtime threads of each session (default: per engine).
         **engine_kwargs: forwarded to the engine adapter (e.g. ``denoise=True``,
-            ``cutoff_hz=6000`` for LavaSR).
+            ``cutoff_hz=6000`` for LavaSR, ``num_threads=2`` for every built-in engine).
 
     Returns:
         A ready-to-use :class:`~audiosronnx.base.SRModel`.
@@ -61,8 +59,7 @@ def load_sr(
             f"{engine!r} is a {entry.kind!r} engine; use load_denoise() for it."
         )
     return entry.adapter_class(
-        providers=providers, cache_dir=cache_dir, revision=revision,
-        num_threads=num_threads, **engine_kwargs
+        providers=providers, cache_dir=cache_dir, revision=revision, **engine_kwargs
     )
 
 
@@ -82,7 +79,6 @@ def load_denoise(
     providers: Optional[List[str]] = None,
     cache_dir: Optional[str] = None,
     revision: Optional[str] = None,
-    num_threads: Optional[int] = None,
     **engine_kwargs,
 ) -> Denoiser:
     """Load a denoise / enhance engine behind the unified :class:`Denoiser` API.
@@ -92,8 +88,7 @@ def load_denoise(
         providers: onnxruntime execution providers (default CPU).
         cache_dir: override the model download cache directory.
         revision: pin a HuggingFace revision for the model weights.
-        num_threads: ONNX Runtime threads of each session (default: per engine).
-        **engine_kwargs: forwarded to the engine adapter.
+        **engine_kwargs: forwarded to the engine adapter (e.g. ``num_threads=2``).
 
     Returns:
         A ready-to-use :class:`~audiosronnx.base.Denoiser`.
@@ -109,8 +104,7 @@ def load_denoise(
             f"{engine!r} is a {entry.kind!r} engine; use load_sr() for it."
         )
     return entry.adapter_class(
-        providers=providers, cache_dir=cache_dir, revision=revision,
-        num_threads=num_threads, **engine_kwargs
+        providers=providers, cache_dir=cache_dir, revision=revision, **engine_kwargs
     )
 
 
@@ -120,7 +114,6 @@ def load_separate(
     providers: Optional[List[str]] = None,
     cache_dir: Optional[str] = None,
     revision: Optional[str] = None,
-    num_threads: Optional[int] = None,
     **engine_kwargs,
 ) -> Separator:
     """Load a speech-separation engine behind the unified :class:`Separator` API.
@@ -130,8 +123,7 @@ def load_separate(
         providers: onnxruntime execution providers (default CPU).
         cache_dir: override the model download cache directory.
         revision: pin a HuggingFace revision for the model weights.
-        num_threads: ONNX Runtime threads of each session (default: per engine).
-        **engine_kwargs: forwarded to the engine adapter (e.g. ``main_voice=True``).
+        **engine_kwargs: forwarded to the engine adapter (e.g. ``main_voice=True``, ``num_threads=2``).
 
     Example:
         >>> from audiosronnx import load_separate
@@ -143,6 +135,5 @@ def load_separate(
             f"{engine!r} is a {entry.kind!r} engine; use load_sr() or load_denoise() for it."
         )
     return entry.adapter_class(
-        providers=providers, cache_dir=cache_dir, revision=revision,
-        num_threads=num_threads, **engine_kwargs
+        providers=providers, cache_dir=cache_dir, revision=revision, **engine_kwargs
     )

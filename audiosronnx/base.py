@@ -102,9 +102,8 @@ class SRModel(abc.ABC):
     #: (the adapter handles arbitrary input rates itself).
     input_sample_rate: int = 16000
 
-    # load_*() always passes these four, so an engine with no __init__ takes them.
-    def __init__(self, *, providers=None, cache_dir=None, revision=None,
-                 num_threads=None, **unknown):
+    # load_*() always passes these three, so an engine with no __init__ takes them.
+    def __init__(self, *, providers=None, cache_dir=None, revision=None, **unknown):
         _reject_unknown(unknown)
 
     # ------------------------------------------------------------------ #
@@ -184,9 +183,8 @@ class Denoiser(abc.ABC):
     #: Native sample rate the model runs at (Hz); input is resampled to this.
     input_sample_rate: int = 48000
 
-    # load_*() always passes these four, so an engine with no __init__ takes them.
-    def __init__(self, *, providers=None, cache_dir=None, revision=None,
-                 num_threads=None, **unknown):
+    # load_*() always passes these three, so an engine with no __init__ takes them.
+    def __init__(self, *, providers=None, cache_dir=None, revision=None, **unknown):
         _reject_unknown(unknown)
 
     @abc.abstractmethod
@@ -250,9 +248,8 @@ class Separator(abc.ABC):
     #: Number of sources the model returns.
     num_sources: int = 2
 
-    # load_*() always passes these four, so an engine with no __init__ takes them.
-    def __init__(self, *, providers=None, cache_dir=None, revision=None,
-                 num_threads=None, **unknown):
+    # load_*() always passes these three, so an engine with no __init__ takes them.
+    def __init__(self, *, providers=None, cache_dir=None, revision=None, **unknown):
         _reject_unknown(unknown)
 
     @abc.abstractmethod

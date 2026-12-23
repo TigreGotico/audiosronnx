@@ -110,7 +110,6 @@ def test_a_failed_load_is_made_again_in_full(sessions, monkeypatch, name):
     assert sorted(path for path, _, _ in sessions) == graphs
 
 
-@pytest.mark.xfail(strict=True, reason="the lock cannot be pickled")
 @pytest.mark.parametrize("name", _LAZY)
 def test_engine_can_be_copied_before_the_first_use(sessions, name):
     engine = _engine(name, num_threads=3)
@@ -192,15 +191,11 @@ def custom(monkeypatch, request):
                         EngineEntry(alias="custom", adapter_class=request.param, kind="sr"))
 
 
-def test_custom_engine_loads_without_a_thread_count(custom, request):
-    if ENGINE_REGISTRY["custom"].adapter_class is _NoOption:
-        request.applymarker(pytest.mark.xfail(strict=True, reason="load_* passes num_threads"))
+def test_custom_engine_loads_without_a_thread_count(custom):
     load_sr("custom")
 
 
-def test_custom_engine_refuses_a_thread_count(custom, capsys, request):
-    if ENGINE_REGISTRY["custom"].adapter_class is _NoOptionWithKwargs:
-        request.applymarker(pytest.mark.xfail(strict=True, reason="the value is dropped"))
+def test_custom_engine_refuses_a_thread_count(custom, capsys):
     with pytest.raises(TypeError, match="num_threads"):
         load_sr("custom", num_threads=2)
     with pytest.raises(SystemExit) as exit_info:
