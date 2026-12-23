@@ -47,6 +47,10 @@ _ENH_MELS = 80
 _DEN_SR = 16000
 _DEN_NFFT = 512
 _DEN_HOP = 256
+# Reflect padding at each end of a clip. The enhancer frames as vocos does with padding
+# "same", the denoiser as a centred torch.stft does.
+_ENH_PAD = (_ENH_NFFT - _ENH_HOP) // 2
+_DEN_PAD = _DEN_NFFT // 2
 _DEN_CHUNK = 63
 
 
@@ -118,7 +122,7 @@ class LavaSRAdapter(SRModel):
 
     # ------------------------------------------------------------------ #
     def _run_enhancer(self, waveform: np.ndarray) -> np.ndarray:
-        spec = _stft(waveform, _ENH_SR, _ENH_NFFT, _ENH_HOP)
+        spec = _stft(waveform, _ENH_NFFT, _ENH_HOP, _ENH_PAD)
         mag = np.abs(spec).astype(np.float32)
         mel = np.matmul(self._mel_fb, mag)
         mel = np.log(np.maximum(mel, 1e-5)).astype(np.float32)[None, :, :]
@@ -131,10 +135,10 @@ class LavaSRAdapter(SRModel):
         )
         real, imag = head_out[0][0], head_out[1][0]
         complex_spec = (real + 1j * imag).astype(np.complex64)
-        return _istft(complex_spec, _ENH_SR, _ENH_NFFT, _ENH_HOP, waveform.shape[0])
+        return _istft(complex_spec, _ENH_NFFT, _ENH_HOP, _ENH_PAD, waveform.shape[0])
 
     def _run_denoiser(self, waveform: np.ndarray) -> np.ndarray:
-        spec = _stft(waveform, _DEN_SR, _DEN_NFFT, _DEN_HOP)
+        spec = _stft(waveform, _DEN_NFFT, _DEN_HOP, _DEN_PAD)
         ri = np.stack([spec.real, spec.imag], axis=0).transpose(0, 2, 1)
         den_in = ri[None, :, :, :].astype(np.float32)  # [1, 2, T, F]
 
@@ -162,7 +166,7 @@ class LavaSRAdapter(SRModel):
         weights = np.maximum(weights, 1e-6)
         out = out / weights[None, None, :, None]
         spec_out = (out[0, 0] + 1j * out[0, 1]).T.astype(np.complex64)
-        return _istft(spec_out, _DEN_SR, _DEN_NFFT, _DEN_HOP, waveform.shape[0])
+        return _istft(spec_out, _DEN_NFFT, _DEN_HOP, _DEN_PAD, waveform.shape[0])
 
 
 # --------------------------------------------------------------------------- #
@@ -177,34 +181,33 @@ def _resample(audio: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarray:
     return signal.resample_poly(audio, dst_sr // g, src_sr // g).astype(np.float32)
 
 
-def _stft(wave: np.ndarray, sr: int, n_fft: int, hop: int) -> np.ndarray:
-    from scipy import signal
-
-    # scipy shrinks the window to a shorter clip, and the graphs need n_fft bins
-    wave = np.pad(wave, (0, max(0, n_fft - len(wave))))
-    _, _, spec = signal.stft(
-        wave, fs=sr, window="hann", nperseg=n_fft, noverlap=n_fft - hop,
-        nfft=n_fft, boundary="zeros", padded=True, return_onesided=True,
-    )
-    # scipy divides by the window sum; the graphs expect the torch.stft scale.
-    return (spec * signal.get_window("hann", n_fft).sum()).astype(np.complex64)
+def _hann(n_fft: int) -> np.ndarray:
+    """``torch.hann_window``: the periodic Hann window."""
+    return 0.5 - 0.5 * np.cos(2 * np.pi * np.arange(n_fft) / n_fft)
 
 
-def _istft(spec, sr, n_fft, hop, target_len=None):
-    from scipy import signal
+def _stft(wave: np.ndarray, n_fft: int, hop: int, pad: int) -> np.ndarray:
+    """The spectrum ``[F, T]`` in the torch.stft scale, of frames on a reflect-padded clip.
 
-    spec = spec / signal.get_window("hann", n_fft).sum()
-    _, wav = signal.istft(
-        spec, fs=sr, window="hann", nperseg=n_fft, noverlap=n_fft - hop,
-        nfft=n_fft, input_onesided=True, boundary=True,
-    )
-    wav = np.real(wav).astype(np.float32)
-    if target_len is not None:
-        if wav.shape[0] > target_len:
-            wav = wav[:target_len]
-        elif wav.shape[0] < target_len:
-            wav = np.pad(wav, (0, target_len - wav.shape[0]))
-    return wav
+    Upstream drops the samples after the last whole hop. Here the right padding grows to
+    the next hop, so the end of the clip stays. A clip of whole hops is framed as upstream.
+    """
+    x = np.pad(wave, (pad, pad + -len(wave) % hop), mode="reflect")
+    frames = np.lib.stride_tricks.sliding_window_view(x, n_fft)[::hop]
+    return np.fft.rfft(frames * _hann(n_fft), axis=1).T.astype(np.complex64)
+
+
+def _istft(spec: np.ndarray, n_fft: int, hop: int, pad: int, length: int) -> np.ndarray:
+    """Overlap-add the frames of :func:`_stft` and give the ``length`` samples of the clip."""
+    window = _hann(n_fft)
+    frames = np.fft.irfft(spec.T, n=n_fft, axis=1) * window
+    total = (len(frames) - 1) * hop + n_fft
+    wave, weight = np.zeros(total), np.zeros(total)
+    for i, frame in enumerate(frames):
+        wave[i * hop:i * hop + n_fft] += frame
+        weight[i * hop:i * hop + n_fft] += window ** 2
+    kept = slice(pad, pad + length)
+    return (wave[kept] / weight[kept]).astype(np.float32)
 
 
 def _hz_to_mel(f):

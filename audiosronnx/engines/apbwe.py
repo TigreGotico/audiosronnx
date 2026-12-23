@@ -35,6 +35,8 @@ _LR_SR = 12000
 _N_FFT = 1024
 _HOP = 80
 _WIN = 320
+# torchaudio's default resampler, which upstream trains and runs with
+_RESAMPLE = {"lowpass_filter_width": 6, "rolloff": 0.99, "beta": None}
 
 
 class APBWEAdapter(SRModel):
@@ -74,8 +76,8 @@ class APBWEAdapter(SRModel):
     def _upscale_array(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:
         self._ensure_models()
         # bandlimit to the model's low rate, then interpolate up to 48 kHz
-        lr = kaiser_resample(audio, sample_rate, _LR_SR)
-        nb = kaiser_resample(lr, _LR_SR, _OUT_SR)
+        lr = kaiser_resample(audio, sample_rate, _LR_SR, **_RESAMPLE)
+        nb = kaiser_resample(lr, _LR_SR, _OUT_SR, **_RESAMPLE)
 
         spec = stft(nb, _N_FFT, _HOP, _WIN)          # complex [F, T]
         log_amp = np.log(np.abs(spec) + 1e-4).astype(np.float32)[None]

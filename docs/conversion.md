@@ -41,6 +41,8 @@ never a runtime dependency.
 | `OpenVoiceOS-Model-Exports/voiceisolator` | `step.onnx`, `enroll.onnx`, `config.json` per model: CPU `/`, `int8/`, `agent/`, `agent/int8/`; 555 M `large/`, `large/agent/` (+ `step.onnx.data`) |
 | `Younicorn/voice-isolator-ONNX` (third party) | `onnx/model.onnx`, the `inworld` engine |
 
+The published `spec_head.onnx` clips the magnitude at 1e2; the script and upstream use 1e3.
+
 The voice isolator's CPU folders are the upstream graphs unchanged. The `large/` folders
 come from:
 
