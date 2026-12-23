@@ -91,7 +91,6 @@ def test_unknown_model_is_an_argparse_error(capsys, command, message):
     assert f"error: {message}" in capsys.readouterr().err
 
 
-@pytest.mark.xfail(strict=True, reason="get_engine raises KeyError through main")
 @pytest.mark.parametrize("command, known, other", [
     ("upscale", "lavasr", "gtcrn"),
     ("upscale-dir", "novasr", "mossformer2ss"),

@@ -89,16 +89,13 @@ def test_docstring_default_matches_signature():
     assert not [e.alias for e in ENGINE_REGISTRY.values() if "52 KB" in e.description]
 
 
-_WRONG = pytest.mark.xfail(strict=True, reason="the message names another loader")
-
-
 @pytest.mark.parametrize("loader, engine, right", [
     ("load_sr", "gtcrn", "load_denoise"),
-    pytest.param("load_sr", "mossformer2ss", "load_separate", marks=_WRONG),
+    ("load_sr", "mossformer2ss", "load_separate"),
     ("load_denoise", "lavasr", "load_sr"),
-    pytest.param("load_denoise", "mossformer2ss", "load_separate", marks=_WRONG),
-    pytest.param("load_separate", "lavasr", "load_sr", marks=_WRONG),
-    pytest.param("load_separate", "gtcrn", "load_denoise", marks=_WRONG),
+    ("load_denoise", "mossformer2ss", "load_separate"),
+    ("load_separate", "lavasr", "load_sr"),
+    ("load_separate", "gtcrn", "load_denoise"),
 ])
 def test_a_loader_names_the_loader_of_the_engine(loader, engine, right):
     with pytest.raises(ValueError, match=rf"use {right}\(\) for it"):
