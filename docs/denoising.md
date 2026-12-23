@@ -286,6 +286,18 @@ compound-degradation table above.
 
 It has two graphs, and it works over a fixed 5 s window that the adapter slides. It is checked against upstream on real speech.
 
+Three things follow upstream or differ from it:
+
+- The STFT magnitude has the floor of upstream, 1e-4. This matters for silence and for the
+  empty band of narrowband speech.
+- An output over full scale is divided by its peak, one time for the whole clip.
+- The vocoder is about half of the STFT window late against the input. The adapter drops the
+  first 1024 samples of its output. Upstream drops 1323 samples for a 5 s window, so its
+  output is about 7 ms early and is 299 samples ahead of this one.
+
+A clip shorter than 5 s is padded with zeros, because the graph has a fixed window.
+Upstream runs it at its real length.
+
 ## unipase
 
 UniPASE (Rong et al., *IEEE TASLP*): **generative universal speech enhancement**: noise
