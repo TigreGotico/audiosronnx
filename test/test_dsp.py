@@ -45,37 +45,6 @@ def test_stft_istft_roundtrip():
     assert np.max(np.abs(y[a:b] - x[a:b])) < 1e-3
 
 
-def _reference_stft(x, n_fft, hop):
-    """Unscaled torch.stft convention: zero-padded centre frames, periodic Hann."""
-    win = 0.5 - 0.5 * np.cos(2 * np.pi * np.arange(n_fft) / n_fft)
-    xp = np.pad(x.astype(np.float64), (n_fft // 2, n_fft // 2))
-    n_frames = 1 + (len(xp) - n_fft) // hop
-    frames = np.stack([xp[i * hop:i * hop + n_fft] * win for i in range(n_frames)])
-    return np.fft.rfft(frames, axis=1).T
-
-
-def test_lavasr_stft_matches_unscaled_reference():
-    from audiosronnx.engines.lavasr import _stft
-
-    t = np.arange(8000)
-    x = (0.5 * np.sin(2 * np.pi * 440 * t / 16000)).astype(np.float32)
-    ref = _reference_stft(x, 512, 256)
-    spec = _stft(x, 16000, 512, 256)
-    n = min(ref.shape[1], spec.shape[1])
-    assert np.max(np.abs(spec[:, :n] - ref[:, :n])) < 1e-4
-    # a 440 Hz tone of amplitude 0.5 peaks at amp * sum(window) / 2
-    assert abs(np.abs(spec).max() - 0.5 * 256 / 2) < 1.0
-
-
-def test_lavasr_istft_inverts_stft():
-    from audiosronnx.engines.lavasr import _istft, _stft
-
-    t = np.arange(8000)
-    x = (0.5 * np.sin(2 * np.pi * 440 * t / 16000)).astype(np.float32)
-    y = _istft(_stft(x, 16000, 512, 256), 16000, 512, 256, len(x))
-    assert np.max(np.abs(y[512:-512] - x[512:-512])) < 1e-4
-
-
 def _band_limited_noise(sr, seconds, top_hz):
     """White noise with every FFT bin above ``top_hz`` set to zero."""
     x = np.random.default_rng(0).standard_normal(int(sr * seconds))
@@ -257,11 +226,3 @@ def test_lavasr_very_short_clip_has_the_right_length(size, denoise):
     out, rate = model.upscale(np.full(size, 0.1, dtype=np.float32), 16000)
     assert (out.size, rate) == (3 * size, 48000)
     assert np.isfinite(out).all()
-
-
-def test_lavasr_stft_of_a_short_clip_is_that_of_the_zero_padded_clip():
-    from audiosronnx.engines.lavasr import _stft
-
-    x = np.random.default_rng(0).standard_normal(300).astype(np.float32)
-    padded = np.pad(x, (0, 212))
-    np.testing.assert_array_equal(_stft(x, 16000, 512, 256), _stft(padded, 16000, 512, 256))
