@@ -338,8 +338,8 @@ model, not audio processed with it. `voiceisolator` declares "other" upstream, a
 other denoiser here is MIT or Apache-2.0, so choose this one deliberately.
 
 Demucs bakes its padding arithmetic into the trace, so the graphs take a fixed **10 s
-window** and the adapter slides that window with a crossfaded overlap. It is checked
-against upstream.
+window** and the adapter slides that window with a crossfaded overlap. The last window ends
+at the end of the clip. It is checked against upstream.
 
 ## voiceisolator
 

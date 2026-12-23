@@ -66,9 +66,7 @@ def test_voicefixer_clip_that_ends_with_a_window_keeps_the_plain_crossfade(monke
     np.testing.assert_allclose(out, expected, atol=1e-6)
 
 
-@pytest.mark.parametrize("n", [
-    pytest.param(n, marks=pytest.mark.xfail(strict=True, reason="nested window (#84)"))
-    if n > _MD else n for n in _lengths(_MD, _MD_STRIDE)])
+@pytest.mark.parametrize("n", _lengths(_MD, _MD_STRIDE))
 def test_metadenoiser_windows(monkeypatch, n):
     x = (np.arange(n) / n).astype(np.float32)  # each value tells its position
     windows = []
