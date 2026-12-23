@@ -1,0 +1,10 @@
+{
+  "_comment": "Floors of the default engines for pytest -m benchmark: the mean of the first clips must not fall below floor - epsilon. A null floor is not measured yet. old_floor came from the old harness and earlier engine versions, so no test reads it.",
+  "epsilon": 0.05,
+  "clips": 4,
+  "tracks": [
+    {"engine": "dpdfnet", "condition": "noisy", "key": "dnsmos.ovrl", "floor": null, "old_floor": 3.39},
+    {"engine": "lavasr", "condition": "sr8k", "key": "sigmos.ovrl", "floor": null, "old_floor": 2.28},
+    {"engine": "voicefixer", "condition": "restore", "key": "dnsmos.ovrl", "floor": null, "old_floor": 2.84}
+  ]
+}

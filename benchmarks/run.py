@@ -8,8 +8,12 @@ times and the peak memory are those of the engine.
 A manifest names the clips. A manifest that is made again can differ, because numpy does
 not promise the same ``Generator`` stream in a later version.
 
+``--engine`` takes several names, ``--kind`` all engines of a kind with ``input``, and
+``--condition`` several conditions. Each engine and condition then runs in its own process.
+
 A process of its own fills the clip cache and the model cache first, and processes one
-second of noise, so a broken engine stops the run there. ``load_s`` is the time to build the
+second of noise. An engine that cannot load leaves ``<engine>.error`` with the reason
+instead of a result file. ``load_s`` is the time to build the
 engine and to make its model sessions in the engine process. It holds no download and no
 inference, and the operating system file cache is warm.
 """
@@ -25,6 +29,7 @@ if __name__ == "__main__":
     pin(sys.argv[1:])  # before NumPy is imported
 
 import argparse
+import hashlib
 import platform
 import resource
 import subprocess
@@ -37,6 +42,7 @@ from typing import Callable, Optional
 
 import numpy as np
 
+import audiosronnx._kaiser as _kaiser
 import audiosronnx.resolver as _resolver
 from audiosronnx import load_denoise, load_separate, load_sr
 from audiosronnx.base import ENGINE_REGISTRY
@@ -89,7 +95,7 @@ class _SizeProbe:
             module.resolve = self._original
 
     def total_bytes(self) -> Optional[int]:
-        files = {f for p in self.paths for f in (p, p + ".data") if os.path.isfile(f)}
+        files = {os.path.realpath(f) for p in self.paths for f in (p, p + ".data") if os.path.isfile(f)}
         return sum(map(os.path.getsize, files)) if files else None
 
 
@@ -138,7 +144,28 @@ def _versions() -> dict:
     import audiosronnx
 
     return {"audiosronnx": audiosronnx.__version__, "speechonnxmetrics": version("speechonnxmetrics"),
-            "onnxruntime": onnxruntime.__version__}
+            "onnxruntime": onnxruntime.__version__, "numpy": np.__version__,
+            "speakeronnx": version("speakeronnx")}
+
+
+def _code_sha256() -> str:
+    """One hash of the code that makes the clips and scores them."""
+    digest = hashlib.sha256()
+    for path in (BENCH_DIR / "mix.py", BENCH_DIR / "score.py", Path(_kaiser.__file__)):
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def engines_for(condition: str, kinds: Optional[list[str]] = None, skip_nc: bool = False) -> list[str]:
+    """The row names that run under ``condition``, of ``kinds`` when given."""
+    found = []
+    for name in sorted([*ENGINE_REGISTRY, *VARIANTS]):
+        entry = ENGINE_REGISTRY[VARIANTS.get(name, (name,))[0]]
+        if condition not in _CONDITIONS[entry.kind] or (kinds and entry.kind not in kinds):
+            continue
+        if not (skip_nc and "NC" in entry.license.upper()):
+            found.append(name)
+    return found
 
 
 def _commit() -> str:
@@ -172,14 +199,19 @@ def _noise_rate(condition: str) -> int:
 
 
 def _first_load(engine: str, condition: str, threads: int, manifest: dict, positions: list[int],
-                cache_dir: Path) -> None:
-    """Fill the clip cache and the model cache, and stop a broken engine. ``main`` runs it in
-    a process of its own, so that none of it is in the peak memory of the engine."""
+                cache_dir: Path) -> Optional[str]:
+    """Fill the clip cache and the model cache. Give the error of an engine that cannot load
+    or process noise. ``main`` runs it in a process of its own, so that none of it is in the
+    peak memory of the engine."""
     for _ in load_clips(manifest, positions, cache_dir):
         pass
     rate = _noise_rate(condition)
     noise = (0.1 * np.random.default_rng(0).standard_normal(rate)).astype(np.float32)
-    _load(engine, condition, threads)(noise, rate)
+    try:
+        _load(engine, condition, threads)(noise, rate)
+    except Exception as exc:  # noqa: BLE001 - written to the error file
+        return f"{type(exc).__name__}: {exc}"[:200]
+    return None
 
 
 def run(engine: str, condition: str, out_dir: Path = OUT_DIR, *, limit: Optional[int] = None,
@@ -197,7 +229,13 @@ def run(engine: str, condition: str, out_dir: Path = OUT_DIR, *, limit: Optional
     name = engine if part == (1, 1) else f"{engine}.part{part[0]}of{part[1]}"
     path = Path(out_dir) / condition / f"{name}.jsonl"
 
-    first_load(engine, condition, threads, manifest, sorted({0, *positions}), cache_dir)
+    broken = Path(out_dir) / condition / f"{engine}.error"
+    failure = first_load(engine, condition, threads, manifest, sorted({0, *positions}), cache_dir)
+    if failure:
+        broken.parent.mkdir(parents=True, exist_ok=True)
+        broken.write_text(" ".join(failure.split()) + "\n", encoding="utf-8")
+        raise SystemExit(f"{engine} does not load: {failure}")
+    broken.unlink(missing_ok=True)
     # the first clip of the manifest makes the sessions, as an engine can choose its graph by the clip
     audio, sr, _ = degrade(condition, next(load_clips(manifest, [0], cache_dir)), manifest["seed"])
     with _SizeProbe() as probe:
@@ -216,7 +254,8 @@ def run(engine: str, condition: str, out_dir: Path = OUT_DIR, *, limit: Optional
               "revision": manifest["revision"], "seed": manifest["seed"], "threads": threads,
               "clips": len(manifest["clips"]), "manifest_sha256": manifest_sha256(manifest),
               "license": entry.license if entry else None,
-              "model_bytes": probe.total_bytes(), "versions": _versions(), "commit": _commit()}
+              "model_bytes": probe.total_bytes(), "versions": _versions(), "commit": _commit(),
+              "code_sha256": _code_sha256()}
     done = results.resume(path, header, retry_failed)
     todo = [p for p in positions if manifest["clips"][p]["id"] not in done]
     cpu = _cpu_name()
@@ -233,7 +272,12 @@ def run(engine: str, condition: str, out_dir: Path = OUT_DIR, *, limit: Optional
             errors = dict.fromkeys(scores, f"engine: {type(exc).__name__}: {exc}"[:200])
             facts = NO_FACTS
         else:
-            scores, errors, facts = scorer(condition, outputs, out_sr, refs, clip.sr, audio, sr)
+            try:
+                scores, errors, facts = scorer(condition, outputs, out_sr, refs, clip.sr, audio, sr)
+            except Exception as exc:  # noqa: BLE001 - the row keeps the reason, the run goes on
+                scores = dict.fromkeys(keys(condition))
+                errors = dict.fromkeys(scores, f"score: {type(exc).__name__}: {exc}"[:200])
+                facts = NO_FACTS
         results.append(path, {"n": clip.position, "id": clip.id, "cpu": cpu,
                               "audio_s": round(len(audio) / sr, 3), "proc_s": proc_s,
                               "load_s": round(load_s, 3), "peak_mb": round(peak_mb(), 1),
@@ -255,10 +299,34 @@ def _part(text: str) -> tuple[int, int]:
     return int(i), int(n)
 
 
+def _board(jobs: list[tuple[str, str]], args: argparse.Namespace) -> int:
+    """Each job in its own process, so that the peak memory of a row is that of its engine."""
+    if not jobs:
+        raise SystemExit("no engine of these kinds runs under these conditions")
+    shared = ["--threads", str(args.threads), "--out", str(args.out), "--manifests", str(args.manifests),
+              "--cache", str(args.cache), "--part", "{}/{}".format(*args.part)]
+    if args.limit is not None:
+        shared += ["--limit", str(args.limit)]
+    if args.retry_failed:
+        shared.append("--retry-failed")
+    failed = []
+    for engine, condition in jobs:
+        command = [sys.executable, "-m", "benchmarks.run", "--engine", engine, "--condition", condition, *shared]
+        # this process is pinned, and each job pins itself again from every CPU
+        if subprocess.run(command, preexec_fn=lambda: os.sched_setaffinity(0, _ALL_CPUS)).returncode:
+            failed.append(f"{engine} {condition}")
+    if failed:
+        print(f"failed: {', '.join(failed)}", file=sys.stderr)
+    return 1 if failed else 0
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--engine", required=True, choices=["input", *sorted([*ENGINE_REGISTRY, *VARIANTS])])
-    ap.add_argument("--condition", required=True, choices=list(CONDITIONS))
+    which = ap.add_mutually_exclusive_group(required=True)
+    which.add_argument("--engine", nargs="+", choices=["input", *sorted([*ENGINE_REGISTRY, *VARIANTS])])
+    which.add_argument("--kind", nargs="+", choices=sorted(_CONDITIONS), help="every engine of the kinds, and input")
+    ap.add_argument("--skip-nc", action="store_true", help="leave out engines with non-commercial weights")
+    ap.add_argument("--condition", required=True, nargs="+", choices=list(CONDITIONS))
     ap.add_argument("--limit", type=int, help="score a prefix of the manifest")
     ap.add_argument("--part", type=_part, default=(1, 1), help="i/n: every n-th clip from the i-th")
     ap.add_argument("--threads", type=int, default=DEFAULT_THREADS, help="engine threads and CPU cores")
@@ -268,10 +336,23 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--cache", type=Path, default=CACHE_DIR)
     args = ap.parse_args(argv)
 
+    jobs = []
+    for condition in args.condition:
+        if args.kind:
+            names = engines_for(condition, args.kind, args.skip_nc)
+            names = ["input", *names] if names else []
+        else:
+            allowed = {"input", *engines_for(condition, skip_nc=args.skip_nc)}
+            names = [e for e in args.engine if not args.skip_nc or e in allowed]
+        jobs += [(engine, condition) for engine in names]
+    if len(jobs) != 1:
+        return _board(jobs, args)
+    (engine, condition), = jobs
+
     # the metrics are not part of the speed measurement, so their process has every core
     with ProcessPoolExecutor(1, mp_context=get_context("spawn"), initializer=os.sched_setaffinity,
                              initargs=(0, _ALL_CPUS)) as pool:
-        path = run(args.engine, args.condition, args.out, limit=args.limit, part=args.part,
+        path = run(engine, condition, args.out, limit=args.limit, part=args.part,
                    threads=args.threads, retry_failed=args.retry_failed, manifest_dir=args.manifests,
                    cache_dir=args.cache, first_load=lambda *a: _apart(_first_load, *a),
                    scorer=lambda *a: pool.submit(score, *a).result())

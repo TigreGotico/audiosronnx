@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from benchmarks import clips, render, results, score
+from benchmarks import clips, render, results, run, score
 
 OLD = "_**Provisional — full run pending.**_ old table"
 MANIFEST = {"set": "voicebank", "clips": []}
@@ -16,7 +16,8 @@ def _write(published, engine, values, condition="noisy", name=None, errors=None,
               "revision": "0123456789abcdef", "seed": 1234, "threads": 4, "manifest_sha256": clips.manifest_sha256(MANIFEST),
               "clips": len(values), "license": None if engine == "input" else "MIT",
               "model_bytes": None if engine == "input" else 2_500_000,
-              "versions": {"audiosronnx": "9.9", "speechonnxmetrics": "1"}, "commit": "abcdef0123456789",
+              "versions": {"audiosronnx": "9.9", "speechonnxmetrics": "1", "numpy": "2.0"},
+              "commit": "abcdef0123456789", "code_sha256": "h",
               **changed}
     rows = [{"n": i, "id": f"c{i}", "cpu": "cpu A", "audio_s": 2.0, "proc_s": 1.0 + 2 * (i % 2), "load_s": 0.5,
              "peak_mb": 100.0 + i, "delay_ms": delay, "correlation": correlation,
@@ -69,6 +70,8 @@ def test_a_table_takes_whole_runs_of_the_same_kind_only(repo, tmp_path, capsys):
     _write(published, "lavasr", [3.0, 3.0], manifest_sha256="x")
     _write(published, "novasr", [3.0, 3.0], name="novasr.part1of2")
     _write(published, "inworld", [9.0, 9.0], commit="abc-dirty")
+    _write(published, "apbwe", [9.0, 9.0], code_sha256="other")
+    _write(published, "mossformer2", [9.0, 9.0], versions={"speechonnxmetrics": "1", "numpy": "1.0"})
     render.render_all(published, repo, repo)
     text = (repo / "docs" / "denoising.md").read_text()
     assert [line.split("|")[1].strip() for line in text.splitlines() if "| cpu A |" in line] == ["gtcrn"]
@@ -78,7 +81,9 @@ def test_a_table_takes_whole_runs_of_the_same_kind_only(repo, tmp_path, capsys):
                  "noisy/mpsenet.jsonl: left out, another speechonnxmetrics version",
                  "noisy/lavasr.jsonl: left out, not the run of the committed manifest",
                  "noisy/novasr.part1of2.jsonl: left out, a part of a split run",
-                 "noisy/inworld.jsonl: left out, made from a changed tree"):
+                 "noisy/inworld.jsonl: left out, made from a changed tree",
+                 "noisy/apbwe.jsonl: left out, other scoring code",
+                 "noisy/mossformer2.jsonl: left out, another NumPy version"):
         assert line in said
 
 
@@ -142,7 +147,7 @@ def test_engines_sort_by_the_difference_and_parts_are_not_read(repo, tmp_path):
     text = (repo / "docs" / "denoising.md").read_text()
     order = [line.split("|")[1].strip() for line in text.splitlines() if "| cpu A |" in line]
     assert order == ["gtcrn", "cmgan", "frcrn"]
-    assert "mpsenet" not in text
+    assert "| mpsenet |" not in text
 
 
 def test_a_failed_clip_is_counted_with_its_reason(repo, tmp_path):
@@ -153,6 +158,49 @@ def test_a_failed_clip_is_counted_with_its_reason(repo, tmp_path):
     text = (repo / "docs" / "denoising.md").read_text()
     assert "| 3.000 | 1 | 1 | 1 |" in _rows(text, "gtcrn")[0]  # mean, pairs, scored, failed
     assert "- gtcrn, DNSMOS OVRL, 1 of 2 clips: no model" in text
+
+
+def test_an_engine_that_is_not_apart_from_the_first_is_marked(repo, tmp_path):
+    published = tmp_path / "published"
+    _write(published, "input", [1.0] * 20)
+    _write(published, "gtcrn", [3.0] * 20)
+    _write(published, "cmgan", [2.0] * 11 + [4.0] * 9)  # 0.1 below gtcrn, with a wide spread
+    _write(published, "frcrn", [2.0] * 20)  # 1.0 below on every clip
+    render.render_all(published, repo, repo)
+    text = (repo / "docs" / "denoising.md").read_text()
+    main = [line.split("|")[1].strip() for line in text.splitlines() if "| cpu A |" in line]
+    assert main == ["gtcrn", "cmgan †", "frcrn"]
+    assert "† No difference from `gtcrn`, the first engine, is shown" in text
+
+
+def test_the_engines_with_no_result_are_named_under_the_table(repo, tmp_path):
+    published = tmp_path / "published"
+    _write(published, "input", [1.0])
+    _write(published, "gtcrn", [3.0])
+    (published / "noisy" / "frcrn.error").write_text("OSError: no weights\n")
+    render.render_all(published, repo, repo)
+    text = (repo / "docs" / "denoising.md").read_text()
+    missing = next(line for line in text.splitlines() if line.startswith("No result for this condition:"))
+    assert "`cmgan`" in missing and "`frcrn`" in missing and "`dpdfnet-48k`" in missing
+    assert "`gtcrn`" not in missing and "`lavasr`" not in missing  # lavasr is a bandwidth extension engine
+    assert "- `frcrn` does not load: OSError: no weights" in text
+
+
+def test_a_file_in_the_folder_of_another_condition_is_an_error(repo, tmp_path):
+    published = tmp_path / "published"
+    _write(published, "input", [1.0])
+    (published / "snr0").mkdir()
+    (published / "noisy" / "input.jsonl").rename(published / "snr0" / "input.jsonl")
+    with pytest.raises(ValueError, match="holds a run of the condition noisy"):
+        render.render_all(published, repo, repo)
+
+
+def test_each_floor_track_names_a_score_of_its_condition():
+    floors = json.loads((render.BENCH_DIR / "floors.json").read_text())
+    assert len(floors["tracks"]) == 3
+    for track in floors["tracks"]:
+        assert track["key"] in score.keys(track["condition"])
+        assert track["engine"] in run.engines_for(track["condition"])
 
 
 def test_there_is_no_floor_while_nothing_is_published(tmp_path):

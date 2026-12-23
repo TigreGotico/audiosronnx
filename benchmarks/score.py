@@ -19,24 +19,23 @@ import numpy as np
 from audiosronnx._kaiser import kaiser_resample
 
 #: score keys of a metric that gives more than the one with its own name
-_KEYS = {"dnsmos": ("dnsmos.ovrl", "dnsmos.sig", "dnsmos.bak"), "sigmos": ("sigmos.ovrl",)}
-#: SIGMOS is a full-band model, so it gets 48 kHz in every condition
-_ALONE_RATE = {"sigmos": 48000}
+_KEYS = {"dnsmos": ("dnsmos.ovrl", "dnsmos.sig", "dnsmos.bak"),
+         "sigmos": tuple(f"sigmos.{d}" for d in ("ovrl", "sig", "noise", "col", "disc", "loud", "reverb"))}
 #: these grow with a difference of level, so the output gets the RMS of the reference first
 _LEVEL_MATCHED = ("lsd", "mel_l1")
 
 
 @dataclass(frozen=True)
 class Plan:
-    alone: tuple[str, ...]  # scored on the output alone
+    alone: tuple[str, ...]  # scored on the output alone, at its own rate
     against: tuple[str, ...]  # scored against the clean reference
-    rate: int  # sample rate of both kinds of scoring, but for _ALONE_RATE
+    rate: int  # sample rate of the scoring against the reference
 
 
 PLANS = {
-    "denoise": Plan(("dnsmos",), ("si_sdr", "stoi", "estoi"), 16000),
+    "denoise": Plan(("dnsmos", "dnsmos_p808"), ("si_sdr", "stoi", "estoi"), 16000),
     "sr": Plan(("sigmos",), ("lsd", "mel_l1"), 48000),
-    "restore": Plan(("sigmos", "dnsmos"), ("estoi", "mcd"), 16000),
+    "restore": Plan(("sigmos", "dnsmos", "dnsmos_p808"), ("estoi", "stoi", "mcd", "log_f0_rmse"), 16000),
 }
 
 
@@ -159,8 +158,7 @@ def score(condition: str, outputs: list[np.ndarray], out_sr: int, refs: list[np.
         errors.update(more_errors)
 
     for metric in plan.alone:
-        rate = _ALONE_RATE.get(metric, plan.rate)
-        add(_at(output, out_sr, rate), [metric], rate)
+        add(output, [metric], out_sr)  # each model resamples in its own way
     out_r, ref_r = _at(output, out_sr, plan.rate), _at(ref, ref_sr, plan.rate)
     n = min(len(out_r), len(ref_r))
     out_r, ref_r = out_r[:n], ref_r[:n]

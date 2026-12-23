@@ -53,8 +53,8 @@ def bench(monkeypatch, tmp_path):
 
     def go(out, engine="gtcrn", **kwargs):
         ticks = iter(range(10000))
-        return run.run(engine, "noisy", out, clock=lambda: next(ticks) / 2, peak_mb=lambda: 100.0,
-                       scorer=lambda condition, outputs, *a: ({"m": float(outputs[0][0])}, {}, {}), **kwargs)
+        kwargs.setdefault("scorer", lambda condition, outputs, *a: ({"m": float(outputs[0][0])}, {}, {}))
+        return run.run(engine, "noisy", out, clock=lambda: next(ticks) / 2, peak_mb=lambda: 100.0, **kwargs)
 
     go.calls, go.failing = calls, failing
     return go
@@ -261,8 +261,11 @@ def metrics(monkeypatch):
                 row[name], errors[name] = None, failing[name]
             elif name == "dnsmos":
                 row.update({f"dnsmos.{head}": value for head in ("ovrl", "sig", "bak")})
+            elif name == "sigmos":
+                row.update({f"sigmos.{head}": value for head in ("col", "disc", "loud", "noise", "reverb", "sig",
+                                                                "ovrl")})
             else:
-                row[f"{name}.ovrl" if name == "sigmos" else name] = value
+                row[name] = value
         if errors:
             row["_errors"] = errors
         return [row]
@@ -301,15 +304,22 @@ def _noise(seed, seconds=1.0, rate=SR):
     return (0.1 * np.random.default_rng(seed).standard_normal(int(rate * seconds))).astype(np.float32)
 
 
-def test_sigmos_gets_48_khz_under_restore(metrics):
+def test_the_metrics_of_the_output_alone_get_it_at_its_own_rate(metrics):
     seen = {}
     fake = sys.modules["speechonnxmetrics"]
     wrapped = fake.score_batch
-    fake.score_batch = lambda audios, names, refs=None, sr=None: seen.update(dict.fromkeys(names, sr)) or wrapped(
-        audios, names, refs=refs, sr=sr)
-    audio = _noise(1, rate=48000)
-    score.score("restore", [audio], 48000, [audio], 48000, audio, 48000)
-    assert seen == {"sigmos": 48000, "dnsmos": 16000, "estoi": 16000, "mcd": 16000}
+
+    def score_batch(audios, names, refs=None, sr=None):
+        seen.update({name: (sr, len(audios[0])) for name in names})
+        return wrapped(audios, names, refs=refs, sr=sr)
+
+    fake.score_batch = score_batch
+    output, ref = _noise(1, rate=24000), _noise(1, rate=48000)
+    scores, _, _ = score.score("restore", [output], 24000, [ref], 48000, ref, 48000)
+    alone, against = (24000, 24000), (16000, 16000)
+    assert seen == {"sigmos": alone, "dnsmos": alone, "dnsmos_p808": alone,
+                    "estoi": against, "stoi": against, "mcd": against, "log_f0_rmse": against}
+    assert {"sigmos.reverb", "dnsmos_p808", "stoi", "log_f0_rmse"} <= set(scores)
 
 
 def test_the_delay_of_the_output_is_measured_and_not_removed(metrics):
@@ -409,3 +419,64 @@ def test_a_weight_file_counts_once(tmp_path):
     probe = run._SizeProbe()
     probe.paths.update([str(graph), str(weights)])
     assert probe.total_bytes() == 8
+
+
+def test_a_link_and_its_file_count_once(tmp_path):
+    graph, link = tmp_path / "model.onnx", tmp_path / "link.onnx"
+    graph.write_bytes(b"g" * 3)
+    link.symlink_to(graph)
+    probe = run._SizeProbe()
+    probe.paths.update([str(graph), str(link)])
+    assert probe.total_bytes() == 3
+
+
+def test_a_score_that_raises_is_stored_and_the_run_goes_on(bench, tmp_path):
+    seen = []
+
+    def scorer(condition, outputs, *a):
+        seen.append(condition)
+        if len(seen) == 2:
+            raise MemoryError("too long")
+        return {"m": 1.0}, {}, {}
+
+    _, rows = results.read(bench(tmp_path, scorer=scorer))
+    assert len(rows) == 7
+    assert set(rows[1]["scores"].values()) == {None}
+    assert set(rows[1]["errors"].values()) == {"score: MemoryError: too long"}
+    assert rows[1]["proc_s"] is not None and rows[2]["scores"] == {"m": 1.0}
+
+
+def test_an_engine_that_cannot_load_leaves_its_error(bench, monkeypatch, tmp_path):
+    fake = run._load
+
+    def broken(*a):
+        raise OSError("no weights")
+
+    monkeypatch.setattr(run, "_load", broken)
+    with pytest.raises(SystemExit, match="gtcrn does not load: OSError: no weights"):
+        bench(tmp_path)
+    assert (tmp_path / "noisy" / "gtcrn.error").read_text() == "OSError: no weights\n"
+    assert not (tmp_path / "noisy" / "gtcrn.jsonl").exists()
+
+    monkeypatch.setattr(run, "_load", fake)
+    bench(tmp_path)
+    assert not (tmp_path / "noisy" / "gtcrn.error").exists()
+
+
+def test_one_command_runs_a_board_without_the_non_commercial_engines(monkeypatch, capsys):
+    registry = {name: types.SimpleNamespace(kind=kind, license=licence) for name, kind, licence in
+                [("a", "denoise", "MIT"), ("b", "enhance", "CC-BY-NC-4.0"), ("c", "enhance", "MIT"), ("d", "sr", "MIT")]}
+    monkeypatch.setattr(run, "ENGINE_REGISTRY", registry)
+    monkeypatch.setattr(run, "VARIANTS", {})
+    jobs = []
+
+    def process(command, **kwargs):
+        job = command[command.index("--engine") + 1], command[command.index("--condition") + 1]
+        jobs.append(job)
+        return types.SimpleNamespace(returncode=int(job == ("a", "noisy")))
+
+    monkeypatch.setattr(run.subprocess, "run", process)
+    code = run.main(["--kind", "denoise", "enhance", "--skip-nc", "--condition", "noisy", "restore", "sr8k"])
+    # denoise engines do not run under restore, and neither kind runs under sr8k
+    assert jobs == [("input", "noisy"), ("a", "noisy"), ("c", "noisy"), ("input", "restore"), ("c", "restore")]
+    assert code == 1 and "failed: a noisy" in capsys.readouterr().err

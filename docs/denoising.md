@@ -47,7 +47,8 @@ The board below gives the measured size of each engine it scores.
 The board scores each engine on the same clips of the **VoiceBank-DEMAND** test set, which
 has two speakers: as published, mixed again at 0, 5, 10 and 20 dB SNR, and with no noise.
 [benchmark.md](benchmark.md) gives the conditions, the metrics and the commands. A table
-marked **Provisional** comes from a smoke subset of a few clips.
+marked **Provisional** comes from 2 to 4 clips, earlier engine versions and an earlier
+metrics version. Do not choose an engine from it.
 
 ```bash
 python -m benchmarks.run --engine input --condition noisy
@@ -89,12 +90,12 @@ Higher is better except columns marked ↓. Non-reference MOS (DNSMOS, SIGMOS) s
 ## Recommendations
 
 If you only read one line: **use `dpdfnet`**. It needs no optional dependencies, covers
-8/16/48 kHz, and is among the strongest measured here.
+8/16/48 kHz, and scored high in the Provisional tables, which do not decide between engines.
 
 | If you want… | Use | Why |
 |---|---|---|
-| a sensible default | **dpdfnet** | no extra deps, all three rates, top-tier measured gain |
-| the best fullband quality | **mossformer2** | strongest 48 kHz; keeps content above 8 kHz |
+| a sensible default | **dpdfnet** | no extra deps, all three rates |
+| the best fullband quality | **mossformer2** | 48 kHz model; keeps content above 8 kHz |
 | a metric-GAN with an attention backbone | **mossformergan** | optimises a perceptual metric |
 | a small footprint | **gtcrn** | ultra-light, on-device (536 KB on the board) |
 | a *spectral* model that predicts phase | **mpsenet** | predicts magnitude and phase in parallel |
@@ -117,7 +118,7 @@ be able to run.
 ## Choosing
 
 **Start with `dpdfnet`.** It is the default, needs no optional dependencies, covers 8, 16
-and 48 kHz, and is among the strongest measured here.
+and 48 kHz, and scored high in the Provisional tables, which do not decide between engines.
 
 Then adjust:
 

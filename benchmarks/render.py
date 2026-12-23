@@ -5,8 +5,9 @@ committed manifests, and rewrites each ``<!-- benchmark:ID:start -->`` to
 ``<!-- benchmark:ID:end -->`` block.
 
 A table takes whole runs of the committed manifest only, from an unchanged tree, with the
-metrics version and thread count of ``input``; each file that is left out is named. A block
-with no result stays as it is. The same files give the same text.
+metrics version, NumPy version, scoring code and thread count of ``input``; each file that
+is left out is named. A block with no result stays as it is. The same files give the same
+text.
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from typing import Optional
 
 from . import results
 from .clips import MANIFEST_DIR, load_manifest, manifest_sha256
+from .run import engines_for
 from .score import keys
 
 BENCH_DIR = Path(__file__).resolve().parent
@@ -42,6 +44,10 @@ _LABELS = {"dnsmos.ovrl": "DNSMOS OVRL", "dnsmos.sig": "DNSMOS SIG", "dnsmos.bak
            "sigmos.ovrl": "SIGMOS OVRL", "si_sdr": "SI-SDR dB", "si_sdri": "SI-SDRi dB",
            "stoi": "STOI", "estoi": "ESTOI", "lsd": "LSD ↓", "mel_l1": "mel-L1 ↓", "mcd": "MCD ↓",
            "speaker_similarity": "Speaker similarity"}
+
+
+#: stored in the result files and not shown in a table
+_STORED_ONLY = {"dnsmos_p808", "log_f0_rmse", *(f"sigmos.{d}" for d in ("sig", "noise", "col", "disc", "loud", "reverb"))}
 
 
 def _size(bytes_) -> str:
@@ -93,6 +99,8 @@ def _results(folder: Path, manifests: Path) -> dict:
             continue
         if header["engine"] != path.stem:
             raise ValueError(f"{name} holds the run of {header['engine']}")
+        if header["condition"] != folder.name:
+            raise ValueError(f"{name} holds a run of the condition {header['condition']}")
         if not (manifests / f"{header['set']}.json").is_file():
             print(f"{name}: left out, no manifest of {header['set']}")
         elif manifest_sha256(load_manifest(header["set"], manifests)) != header["manifest_sha256"]:
@@ -110,7 +118,7 @@ def _results(folder: Path, manifests: Path) -> dict:
     return found if "input" in found else {}
 
 
-def _condition(condition: str, found: dict) -> str:
+def _condition(condition: str, found: dict, folder: Path) -> str:
     """The tables of one condition. ``found`` holds ``input``, the baseline."""
     baseline = found["input"]
     summaries = {engine: results.summarize(result, baseline) for engine, result in found.items()}
@@ -120,6 +128,12 @@ def _condition(condition: str, found: dict) -> str:
     failed_clips = {e: sum(summaries[e][head]["failed"].values()) for e in found}
     engines = sorted((e for e in found if e != "input"),
                      key=lambda e: (failed_clips[e] > 0, -summaries[e][head].get("diff", float("-inf")), e))
+    # engines whose interval against the first one holds zero
+    tied = set()
+    for engine in engines[1:]:
+        entry = results.summarize(found[engine], found[engines[0]])[head]
+        if "diff_low" in entry and entry["diff_low"] <= 0 <= entry["diff_high"]:
+            tied.add(engine)
 
     main = []
     for engine in ["input", *engines]:
@@ -130,19 +144,20 @@ def _condition(condition: str, found: dict) -> str:
             main.append(["input (untouched)", "—", _mean(entry), "—", entry["n"], failed, *["—"] * 8])
             continue
         speed = results.speed(rows)
-        main.append([engine, _diff(entry), _mean(entry), entry["pairs"], entry["n"], failed, _delay(rows),
+        main.append([engine + (" †" if engine in tied else ""), _diff(entry), _mean(entry), entry["pairs"], entry["n"], failed, _delay(rows),
                      "—" if speed["rtf"] is None else f"{speed['rtf']:.3f}", speed["cpu"], header["threads"],
                      f"{speed['load_s']:.2f}", f"{speed['peak_mb']:.0f}", _size(header["model_bytes"]),
                      header["license"]])
 
-    others = [k for k in keys(condition) if k != head]
+    hidden = _STORED_ONLY | ({"stoi"} if condition == "restore" else set())
+    others = [k for k in keys(condition) if k != head and k not in hidden]
     more = []
     for engine in ["input", *engines]:
         cells = [summaries[engine][k] for k in others]
         more.append([engine, *(_mean(c) if engine == "input" or "diff" not in c
                                else f"{_mean(c)} ({_diff(c)})" for c in cells)])
 
-    failures = [f"- {engine}, {_LABELS[key]}, {count} of {len(found[engine][1])} clips: "
+    failures = [f"- {engine}, {_LABELS.get(key, key)}, {count} of {len(found[engine][1])} clips: "
                 + " ".join(reason.split())
                 for engine in ["input", *engines] for key, entry in summaries[engine].items()
                 for reason, count in sorted(entry["failed"].items())]
@@ -167,6 +182,17 @@ def _condition(condition: str, found: dict) -> str:
     if any(failed_clips.values()):
         notes.append("Engines with failed clips come after the complete ones: their scores leave those clips out.")
     parts[3:3] = notes
+    if tied:
+        notes_tied = (f"† No difference from `{engines[0]}`, the first engine, is shown: the 95 % interval of "
+                      "the paired difference holds zero.")
+        parts.insert(3, notes_tied)
+    missing = [e for e in engines_for(condition) if e not in found]
+    if missing:
+        parts.append(f"No result for this condition: {', '.join(f'`{e}`' for e in missing)}.")
+    broken = [f"- `{e}` does not load: {(folder / f'{e}.error').read_text(encoding='utf-8').strip()}"
+              for e in missing if (folder / f"{e}.error").is_file()]
+    if broken:
+        parts.append("\n".join(broken))
     if failures:
         parts.append("Failed scores:\n\n" + "\n".join(failures))
     return "\n\n".join(parts)
@@ -200,7 +226,7 @@ def render_all(published: Path = PUBLISHED_DIR, repo: Path = REPO, manifests: Pa
         for condition in conditions:
             found = _results(published / condition, manifests)
             if len(found) > 1:
-                tables.append(_condition(condition, found))
+                tables.append(_condition(condition, found, published / condition))
             else:
                 print(f"{marker}: no {'engine results' if found else 'input.jsonl'} for {condition}")
         if not tables:

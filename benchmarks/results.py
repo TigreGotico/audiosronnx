@@ -149,11 +149,15 @@ def left_out(header: dict, rows: list[dict], other: dict) -> str:
         return "another speechonnxmetrics version"
     if header["threads"] != other["threads"]:
         return "another thread count"
+    if header["code_sha256"] != other["code_sha256"]:
+        return "other scoring code"
+    if header["versions"]["numpy"] != other["versions"]["numpy"]:
+        return "another NumPy version"
     return ""
 
 
 #: score keys where a lower value is the better one
-LOWER_IS_BETTER = {"lsd", "mel_l1", "mcd"}
+LOWER_IS_BETTER = {"lsd", "mel_l1", "mcd", "log_f0_rmse"}
 
 
 def compare(a: Path, b: Path) -> str:
