@@ -289,6 +289,21 @@ It has two graphs, and it works over a fixed 5 s window that the adapter slides.
 last window ends at the end of the clip, rounded up to a whole mel hop of 441 samples, so
 that all windows share one frame grid. It is checked against upstream on real speech.
 
+Two things follow upstream or differ from it:
+
+- The STFT magnitude has the floor of upstream, 1e-4. This matters for silence and for the
+  empty band of narrowband speech.
+- The vocoder is about half of the STFT window late against the input. The adapter drops the
+  first 1024 samples of its output. Upstream drops half of the excess length, 882 to 1323
+  samples by the clip length. For a clip of 5.000 s it drops 1323, so its output is
+  299 samples early against this one. A fixed cut does not change with the length.
+
+A clip shorter than 5 s is padded with zeros, because the graph has a fixed window.
+Upstream runs it at its real length, so a short clip matches upstream less well. On one
+speech clip, with the two cuts lined up, the SNR against the output of upstream is 25 dB
+for a 5 s clip, 9.3 dB for 3 s and 3.2 dB for 2 s. The lag against the input is also a
+measurement on one clip: within 45 samples in the bands up to 4 kHz.
+
 ## unipase
 
 UniPASE (Rong et al., *IEEE TASLP*): **generative universal speech enhancement**: noise
