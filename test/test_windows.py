@@ -21,11 +21,15 @@ def _lengths(window, stride):
     return [stride, stride + 1] + [e + d for e in edges for d in (-1, 0, 1, 10)]
 
 
-def _assert_covers(windows, n, size):
-    """Full windows (or the whole clip), from 0 to ``n``, each one further than the last."""
+def _assert_covers(windows, n, size, hop=1):
+    """Windows from 0 to ``n``, each one further than the last, the starts on the hop grid.
+
+    Each window is full, except that the last one can miss less than one hop.
+    """
     starts = [start for start, _ in windows]
-    assert [length for _, length in windows] == [min(size, n)] * len(windows)
-    assert starts[0] == 0 and starts[-1] == max(n - size, 0)
+    assert all(start % hop == 0 for start in starts)
+    assert [length for _, length in windows] == [min(size, n - start) for start in starts]
+    assert starts[0] == 0 and starts[-1] == max(n + -n % hop - size, 0)
     assert all(0 < b - a <= size for a, b in zip(starts, starts[1:]))
 
 
@@ -36,7 +40,9 @@ def _voicefixer(monkeypatch, restore):
     return engine
 
 
-@pytest.mark.parametrize("n", _lengths(_VF, _VF_STRIDE))
+@pytest.mark.parametrize("n", [
+    pytest.param(n, marks=pytest.mark.xfail(strict=True, reason="the last window starts off the mel grid")) if n > _VF and n % voicefixer._HOP else n
+    for n in _lengths(_VF, _VF_STRIDE)])
 def test_voicefixer_windows(monkeypatch, n):
     x = (np.arange(n) / n).astype(np.float32)  # each value tells its position
     windows = []
@@ -46,9 +52,23 @@ def test_voicefixer_windows(monkeypatch, n):
         return chunk
 
     out, _ = _voicefixer(monkeypatch, identity).denoise(x, voicefixer._SR)
-    _assert_covers(windows, n, _VF)
+    _assert_covers(windows, n, _VF, voicefixer._HOP)
     assert out.size == n
     np.testing.assert_allclose(out, x, atol=1e-6)
+
+
+@pytest.mark.xfail(strict=True, reason="the last window starts off the mel grid")
+@pytest.mark.parametrize("off_grid", [1, 110, 220, 330, 440])
+def test_voicefixer_windows_keep_the_phase_of_a_tone(monkeypatch, off_grid):
+    # A vocoder reads mel frames on the grid of its window and no input phase. So this fake
+    # makes a 100 Hz tone, one period in each hop, from the first sample of its window.
+    def tone(size):
+        return np.sin(2 * np.pi * np.arange(size) / voicefixer._HOP).astype(np.float32)
+
+    x = tone(_VF + 100 * voicefixer._HOP + off_grid)
+    engine = _voicefixer(monkeypatch, lambda chunk: tone(chunk.size))
+    out, _ = engine.denoise(x, voicefixer._SR)
+    np.testing.assert_allclose(out, x, atol=1e-5)
 
 
 def test_voicefixer_clip_that_ends_with_a_window_keeps_the_plain_crossfade(monkeypatch):
