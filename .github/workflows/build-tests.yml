@@ -18,3 +18,20 @@ jobs:
       python_versions: '["3.11", "3.12", "3.13"]'
       install_extras: 'test'
       test_path: 'test'
+
+  # DeepFilterLib has no wheel for Python 3.12 or later, so its tests run here
+  deepfilternet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - run: pip install uv
+      - run: uv pip install --system --prerelease=allow --only-binary DeepFilterLib -e ".[test,deepfilternet]"
+      # without libdf the tests of the real STFT skip and the job passes
+      - run: python -c "import libdf"
+      - run: pytest -rs test/test_deepfilternet.py
