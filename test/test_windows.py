@@ -18,13 +18,6 @@ def _lengths(window, stride):
     return [stride, stride + 1] + [e + d for e in edges for d in (-1, 0, 1, 10)]
 
 
-_NESTED = pytest.mark.xfail(strict=True, reason="a window lies inside the previous one (#84)")
-
-
-def _nested_above(limit, lengths):
-    return [pytest.param(n, marks=_NESTED) if n > limit else n for n in lengths]
-
-
 def _assert_covers(windows, n, size):
     """Full windows (or the whole clip), from 0 to ``n``, each one further than the last."""
     starts = [start for start, _ in windows]
@@ -40,7 +33,7 @@ def _voicefixer(monkeypatch, restore):
     return engine
 
 
-@pytest.mark.parametrize("n", _nested_above(_VF, _lengths(_VF, _VF_STRIDE)))
+@pytest.mark.parametrize("n", _lengths(_VF, _VF_STRIDE))
 def test_voicefixer_windows(monkeypatch, n):
     x = (np.arange(n) / n).astype(np.float32)  # each value tells its position
     windows = []
@@ -55,7 +48,6 @@ def test_voicefixer_windows(monkeypatch, n):
     np.testing.assert_allclose(out, x, atol=1e-6)
 
 
-@_NESTED
 def test_voicefixer_clip_that_ends_with_a_window_keeps_the_plain_crossfade(monkeypatch):
     calls = []
 
@@ -71,7 +63,7 @@ def test_voicefixer_clip_that_ends_with_a_window_keeps_the_plain_crossfade(monke
     np.testing.assert_allclose(out, expected, atol=1e-6)
 
 
-@pytest.mark.parametrize("total", _nested_above(_MF_STRIDE, _lengths(_MF, _MF_STRIDE)))
+@pytest.mark.parametrize("total", _lengths(_MF, _MF_STRIDE))
 def test_mossformergan_windows(monkeypatch, total):
     # one spectrum frame holds its own number, so a block tells where it starts
     spec = np.tile(np.arange(1, total + 1, dtype=np.complex128), (201, 1))
@@ -98,7 +90,6 @@ def test_mossformergan_windows(monkeypatch, total):
     np.testing.assert_allclose(restored[0], spec, rtol=1e-9)
 
 
-@_NESTED
 @pytest.mark.parametrize("window, overlap", [(_VF, _VF_OVERLAP), (_MF, _MF_OVERLAP)])
 def test_weights_sum_to_one(window, overlap):
     from audiosronnx._windows import crossfade_windows
