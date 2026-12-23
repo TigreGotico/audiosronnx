@@ -3,12 +3,10 @@ import sys
 import types
 
 import numpy as np
-import pytest
 
 from benchmarks import harness
 
 
-@pytest.mark.xfail(strict=True, reason="one failing metric loses every score of its group")
 def test_a_failing_metric_keeps_the_other_scores(monkeypatch):
     # speechonnxmetrics: score() raises on a failing metric, and score_batch() records it
     def score(audio, metrics, ref=None, sr=None):
