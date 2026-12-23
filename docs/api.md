@@ -22,7 +22,7 @@ load_sr(engine="lavasr", *, providers=None, cache_dir=None, revision=None, **eng
 | `providers` | onnxruntime execution providers (default `["CPUExecutionProvider"]`) |
 | `cache_dir` | override the model download cache |
 | `revision` | pin a different HuggingFace revision |
-| `**engine_kwargs` | forwarded to the adapter, e.g. `denoise=True`, `precision="int8"` |
+| `**engine_kwargs` | forwarded to the adapter, e.g. `denoise=True`, `precision="int8"`, or `num_threads=2` (see [Threads](#threads)) |
 
 A keyword that the engine does not take raises `TypeError`. A custom engine that takes its
 own keywords names them in `__init__` and passes no other keyword to the base class.
@@ -84,6 +84,24 @@ mute_other_voices(audio, rate, diarizer=None, *, main_threshold=0.5, other_thres
 | `sample_rate` | the engine's native rate |
 
 See [separation.md](separation.md).
+
+## Threads
+
+`num_threads` sets the intra-op thread count of each ONNX Runtime session of the engine.
+Every built-in engine takes it. A custom engine that does not name it raises `TypeError`.
+The default is `None`, and each engine then uses this count:
+
+| Engine | Threads by default |
+|--------|--------------------|
+| `deepfilternet` | ONNX Runtime selects the count |
+| `voiceisolator`, `release` and `agent` models | 1 |
+| `voiceisolator`, `large` and `large-agent` models | the CPU count |
+| all other engines | the CPU count |
+
+A value less than 1 raises `ValueError`.
+
+An engine loads its sessions at the first call, and `deepfilternet` loads them in the
+constructor. Threads that share one engine load each session one time.
 
 ## Registry
 

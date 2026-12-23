@@ -60,7 +60,7 @@ def graphs(monkeypatch):
         Graphs.loaded.append(path)
         return _DelayGraph(path, lambda bins: Graphs.during_run(bins))
 
-    monkeypatch.setattr(dpdfnet, "resolve", lambda name, **_: name)
+    monkeypatch.setattr("audiosronnx.resolver.resolve", lambda name, **_: name)
     monkeypatch.setattr(onnxruntime, "InferenceSession", session)
     return Graphs
 

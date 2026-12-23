@@ -18,14 +18,13 @@ Reference
 """
 from __future__ import annotations
 
-import os
 from typing import List, Optional
 
 import numpy as np
 
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx.base import EngineEntry, SRModel, register_engine
-from audiosronnx.resolver import resolve
+from audiosronnx.session import ModelFiles
 
 _HF_REPO = "OpenVoiceOS-Model-Exports/hifiganbwe"
 _HF_REVISION = "d617931bce0671703b0ac0fbe14cf37d243e5f8c"
@@ -56,27 +55,19 @@ class HiFiGANBWEAdapter(SRModel):
         providers: Optional[List[str]] = None,
         cache_dir: Optional[str] = None,
         revision: Optional[str] = None,
+        num_threads: Optional[int] = None,
         **cfg,
     ):
         super().__init__(**cfg)
-        self._providers = providers
-        self._cache_dir = cache_dir
-        self._revision = revision or _HF_REVISION
+        self._files = ModelFiles(
+            _HF_REPO, revision or _HF_REVISION,
+            providers, cache_dir, num_threads)
         self._sess = None
 
     def _ensure_models(self) -> None:
-        if self._sess is not None:
-            return
-        import onnxruntime as ort
-
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = os.cpu_count() or 4
-        path = resolve(
-            _MODEL, hf_repo=_HF_REPO, revision=self._revision, cache_dir=self._cache_dir
-        )
-        self._sess = ort.InferenceSession(
-            path, sess_options=opts, providers=self._providers or ["CPUExecutionProvider"]
-        )
+        with self._files.lock:
+            if self._sess is None:
+                self._sess = self._files.session(_MODEL)
 
     def _upscale_array(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:
         self._ensure_models()

@@ -31,7 +31,6 @@ Reference
 """
 from __future__ import annotations
 
-import os
 from typing import Dict, List, Optional
 
 import numpy as np
@@ -40,7 +39,7 @@ from huggingface_hub.errors import EntryNotFoundError, LocalEntryNotFoundError
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx._windows import crossfade_windows
 from audiosronnx.base import Denoiser, EngineEntry, register_engine
-from audiosronnx.resolver import resolve
+from audiosronnx.session import ModelFiles
 
 _HF_REPO = "OpenVoiceOS-Model-Exports/metadenoiser"
 _HF_REVISION: Optional[str] = "3265af0661338cc4c85a0a7b99a9552c20ec19e0"
@@ -78,6 +77,7 @@ class MetaDenoiserAdapter(Denoiser):
         providers: Optional[List[str]] = None,
         cache_dir: Optional[str] = None,
         revision: Optional[str] = None,
+        num_threads: Optional[int] = None,
         onnx_path: Optional[str] = None,
         **cfg,
     ):
@@ -86,31 +86,23 @@ class MetaDenoiserAdapter(Denoiser):
             raise ValueError(
                 f"unknown metadenoiser model {model!r}; choose one of {sorted(_MODELS)}")
         self._model = model
-        self._providers = providers
-        self._cache_dir = cache_dir
-        self._revision = revision if revision is not None else _HF_REVISION
+        self._files = ModelFiles(
+            _HF_REPO, revision if revision is not None else _HF_REVISION,
+            providers, cache_dir, num_threads)
         self._onnx_path = onnx_path
         self._sess = None
 
     def _ensure_models(self) -> None:
-        if self._sess is not None:
-            return
-        import onnxruntime as ort
-
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = os.cpu_count() or 4
-        try:
-            path = self._onnx_path or resolve(
-                _MODELS[self._model], hf_repo=_HF_REPO, revision=self._revision,
-                cache_dir=self._cache_dir)
-        except LocalEntryNotFoundError:
-            raise  # the Hub cannot be reached: the file may well exist
-        except EntryNotFoundError as exc:
-            raise FileNotFoundError(
-                f"{_MODELS[self._model]} is not in {_HF_REPO} at revision "
-                f"{self._revision}; pass onnx_path=... or a newer revision=...") from exc
-        self._sess = ort.InferenceSession(
-            path, sess_options=opts, providers=self._providers or ["CPUExecutionProvider"])
+        with self._files.lock:
+            if self._sess is None:
+                try:
+                    self._sess = self._files.session(_MODELS[self._model], self._onnx_path)
+                except LocalEntryNotFoundError:
+                    raise  # the Hub cannot be reached: the file may well exist
+                except EntryNotFoundError as exc:
+                    raise FileNotFoundError(
+                        f"{_MODELS[self._model]} is not in {_HF_REPO} at revision "
+                        f"{self._files.revision}; pass onnx_path=... or a newer revision=...") from exc
 
     def _run_window(self, chunk: np.ndarray) -> np.ndarray:
         """Enhance exactly one ``_WINDOW``-long chunk, zero-padding a short tail."""

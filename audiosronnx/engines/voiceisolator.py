@@ -53,7 +53,6 @@ Reference
 from __future__ import annotations
 
 import json
-import os
 from typing import Dict, List, Optional, Union
 
 import numpy as np
@@ -61,7 +60,8 @@ import numpy as np
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx.audio import read_wav, to_float32_mono
 from audiosronnx.base import Denoiser, EngineEntry, register_engine
-from audiosronnx.resolver import resolve
+from audiosronnx import resolver
+from audiosronnx.session import ModelFiles
 
 _HF_REPO = "OpenVoiceOS-Model-Exports/voiceisolator"
 _HF_REVISION: Optional[str] = "14e6b4c6a10e1e28285d9ddd98abc4dd3c8e3dc8"
@@ -455,43 +455,39 @@ class VoiceIsolatorAdapter(Denoiser):
         self._enrollment = enrollment
         self._live_enroll = live_enroll
         self._gate = gate
-        self._num_threads = num_threads
         self._model_dir = model_dir
-        self._providers = providers
-        self._cache_dir = cache_dir
-        self._revision = revision if revision is not None else _HF_REVISION
+        self._files = ModelFiles(
+            _HF_REPO, revision if revision is not None else _HF_REVISION,
+            providers, cache_dir, num_threads)
         self._cfg_json: Optional[dict] = None
         self._step = None
         self._enroll = None
 
     def _file(self, name: str) -> str:
         if self._model_dir:
-            return resolve(f"{self._model_dir.rstrip('/')}/{name}")
+            return resolver.resolve(f"{self._model_dir.rstrip('/')}/{name}")
         sub = _MODELS[self._model] + ("int8/" if self._quantized else "")
-        return resolve(sub + name, hf_repo=_HF_REPO, revision=self._revision,
-                       cache_dir=self._cache_dir)
+        return self._files.path(sub + name)
 
     def _ensure_models(self) -> None:
-        if self._step is not None:
-            return
-        import onnxruntime as ort
+        with self._files.lock:
+            if self._step is None:
+                import onnxruntime as ort
 
-        with open(self._file("config.json"), encoding="utf-8") as f:
-            cfg = json.load(f)
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = self._num_threads or (
-            (os.cpu_count() or 1) if cfg.get("wavlm") else 1)
-        opts.inter_op_num_threads = 1
-        opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-        providers = self._providers or ["CPUExecutionProvider"]
-        if cfg.get("wavlm"):
-            # the 555 M step keeps its weights beside it, where onnxruntime looks for them
-            self._file(cfg["step_file"] + ".data")
-        self._step = ort.InferenceSession(
-            self._file(cfg["step_file"]), sess_options=opts, providers=providers)
-        self._enroll = ort.InferenceSession(
-            self._file(cfg["enroll_file"]), sess_options=opts, providers=providers)
-        self._cfg_json = cfg
+                with open(self._file("config.json"), encoding="utf-8") as f:
+                    cfg = json.load(f)
+                opts = self._files.options()
+                if self._files.num_threads is None and not cfg.get("wavlm"):
+                    opts.intra_op_num_threads = 1  # the small step runs at most 8 frames
+                opts.inter_op_num_threads = 1
+                opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+                if cfg.get("wavlm"):
+                    # the 555 M step keeps its weights beside it, where onnxruntime looks for them
+                    self._file(cfg["step_file"] + ".data")
+                step, enroll = (
+                    self._files.session(cfg["step_file"], self._file(cfg["step_file"]), opts),
+                    self._files.session(cfg["enroll_file"], self._file(cfg["enroll_file"]), opts))
+                self._cfg_json, self._enroll, self._step = cfg, enroll, step
 
     def _load_clip(self, clip: Union[str, np.ndarray]) -> np.ndarray:
         """A file path, or a 16 kHz array of any dtype or channel layout ``denoise`` accepts."""
