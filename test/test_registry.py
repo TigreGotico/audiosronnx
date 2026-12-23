@@ -6,6 +6,7 @@ import inspect
 import numpy as np
 import pytest
 
+import audiosronnx
 from audiosronnx import (
     ENGINE_REGISTRY,
     EngineEntry,
@@ -86,3 +87,17 @@ def test_docstring_default_matches_signature():
     assert f'``"{default}"`` (default)' in summary
     assert f'load_denoise("{default}")' in example
     assert not [e.alias for e in ENGINE_REGISTRY.values() if "52 KB" in e.description]
+
+
+@pytest.mark.parametrize("loader, engine, right", [
+    ("load_sr", "gtcrn", "load_denoise"),
+    ("load_sr", "mossformer2ss", "load_separate"),
+    ("load_denoise", "lavasr", "load_sr"),
+    ("load_denoise", "mossformer2ss", "load_separate"),
+    ("load_separate", "lavasr", "load_sr"),
+    ("load_separate", "gtcrn", "load_denoise"),
+])
+def test_a_loader_names_the_loader_of_the_engine(loader, engine, right):
+    with pytest.raises(ValueError, match=rf"use {right}\(\) for it"):
+        getattr(audiosronnx, loader)(engine)
+
