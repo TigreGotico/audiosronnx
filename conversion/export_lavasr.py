@@ -115,10 +115,11 @@ def export_all(output_dir: Path, model_path: str | None = None):
 
     dn = DenoiserCoreExport(ulunas).eval()
     dn_dummy = torch.randn(1, 2, 63, 257)
-    _export(dn, dn_dummy, output_dir / "denoiser_core.onnx", ["spec_ri"],
-            ["enhanced_ri"], {})
-    report["denoiser_core"] = _parity(output_dir / "denoiser_core.onnx", dn, dn_dummy,
-                                      "spec_ri")
+    _export(dn, dn_dummy, output_dir / "denoiser_core.onnx", ["spec_ri"], ["enhanced_ri"],
+            {"spec_ri": {2: "frames"}, "enhanced_ri": {2: "frames"}})
+    # checked at a length other than the traced one
+    report["denoiser_core"] = _parity(output_dir / "denoiser_core.onnx", dn,
+                                      torch.randn(1, 2, 1876, 257), "spec_ri")
 
     print("\nParity (max abs error, ONNX vs PyTorch submodule):")
     for name, err in report.items():

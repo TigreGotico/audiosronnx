@@ -42,9 +42,8 @@ def test_the_denoiser_frames_as_upstream(upstream):
     model._denoiser = _session(lambda _, feeds: chunks.append(feeds["x"].copy()) or [feeds["x"]])
     model._run_denoiser(upstream["wave16"])
 
-    # chunks of 63 frames start every 31: [1, (real, imag), T, F]
-    seen = np.concatenate([chunks[0], chunks[1][:, :, 32:34]], axis=2)
-    spec = (seen[0, 0] + 1j * seen[0, 1]).T
+    # [1, (real, imag), T, F]
+    spec = (chunks[0][0, 0] + 1j * chunks[0][0, 1]).T
     np.testing.assert_allclose(spec, upstream["denoiser_spec"], atol=1e-3)
 
 
@@ -56,5 +55,4 @@ def test_the_denoiser_inverts_its_frames_to_the_end_of_the_clip(upstream, size):
     out = model._run_denoiser(x)
 
     assert out.shape == x.shape
-    # The first 512 samples stay out: the chunk window is zero at frame 0.
-    np.testing.assert_allclose(out[512:], x[512:], atol=1e-6)
+    np.testing.assert_allclose(out, x, atol=1e-6)

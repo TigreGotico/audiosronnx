@@ -76,9 +76,13 @@ runs in numpy/scipy.
 sr = load_sr("lavasr", denoise=True, cutoff_hz=6000)
 ```
 
-- `denoise` (bool): run the UL-UNAS denoiser before extension.
+- `denoise` (bool): run the UL-UNAS denoiser before extension. The denoiser runs once over
+  the whole clip, as upstream does.
 - `cutoff_hz` (int): crossover for the spectral merge. By default the engine measures it on
   each clip. See [Operating envelope](#operating-envelope-of-lavasr-and-novasr).
+
+The memory of the engine grows with the length of the clip. A clip of 10 minutes takes about
+5.6 GB, with or without the denoiser. Cut a longer recording into parts.
 
 ## novasr
 

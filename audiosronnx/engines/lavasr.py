@@ -52,7 +52,6 @@ _DEN_HOP = 256
 # "same", the denoiser as a centred torch.stft does.
 _ENH_PAD = (_ENH_NFFT - _ENH_HOP) // 2
 _DEN_PAD = _DEN_NFFT // 2
-_DEN_CHUNK = 63
 
 
 class LavaSRAdapter(SRModel):
@@ -114,6 +113,8 @@ class LavaSRAdapter(SRModel):
         self._backbone = _sess(_BACKBONE)
         self._head = _sess(_SPEC_HEAD)
         if self._denoise:
+            # one run over a long clip is large: no arena, so the enhancer can reuse the memory
+            opts.enable_cpu_mem_arena = False
             self._denoiser = _sess(_DENOISER)
 
     # ------------------------------------------------------------------ #
@@ -154,28 +155,9 @@ class LavaSRAdapter(SRModel):
         ri = np.stack([spec.real, spec.imag], axis=0).transpose(0, 2, 1)
         den_in = ri[None, :, :, :].astype(np.float32)  # [1, 2, T, F]
 
-        out = np.zeros_like(den_in, dtype=np.float32)
-        weights = np.zeros((den_in.shape[2],), dtype=np.float32)
-        window = np.hanning(_DEN_CHUNK).astype(np.float32)
-        stride = max(1, _DEN_CHUNK // 2)
-        frames = den_in.shape[2]
+        # one run over the whole clip, as upstream: the recurrent state lives in the graph
         name = self._denoiser.get_inputs()[0].name
-
-        for start in range(0, frames, stride):
-            end = min(start + _DEN_CHUNK, frames)
-            valid = end - start
-            chunk = den_in[:, :, start:end, :]
-            if valid < _DEN_CHUNK:
-                chunk = np.pad(chunk, ((0, 0), (0, 0), (0, _DEN_CHUNK - valid), (0, 0)))
-            res = self._denoiser.run(None, {name: chunk})[0][:, :, :valid, :]
-            w = window[:valid][None, None, :, None]
-            out[:, :, start:end, :] += res * w
-            weights[start:end] += window[:valid]
-            if end >= frames:
-                break
-
-        weights = np.maximum(weights, 1e-6)
-        out = out / weights[None, None, :, None]
+        out = self._denoiser.run(None, {name: den_in})[0]
         spec_out = (out[0, 0] + 1j * out[0, 1]).T.astype(np.complex64)
         return _istft(spec_out, _DEN_NFFT, _DEN_HOP, _DEN_PAD, waveform.shape[0])
 

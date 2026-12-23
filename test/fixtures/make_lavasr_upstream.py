@@ -41,13 +41,15 @@ def main(weights: Path) -> None:
         return seen["denoiser"]
 
     torch.stft = record
-    LavaDenoiser(f"{weights}/denoiser/denoiser.bin").infer(speech[None])
+    with torch.no_grad():
+        denoised = LavaDenoiser(f"{weights}/denoiser/denoiser.bin").infer(speech[None])
     torch.stft = stft
 
     np.savez_compressed(
         HERE / "lavasr_upstream.npz",
         wave48=wave48.numpy(), mel=mel[0].numpy(), spec=seen["spec"][0].numpy().astype(np.complex64),
-        audio=audio[0].numpy(), wave16=speech.numpy(), denoiser_spec=seen["denoiser"][0].numpy())
+        audio=audio[0].numpy(), wave16=speech.numpy(), denoiser_spec=seen["denoiser"][0].numpy(),
+        denoised=denoised[0].numpy())
 
 
 if __name__ == "__main__":
