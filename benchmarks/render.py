@@ -1,16 +1,19 @@
 """Render the result files into the docs, between HTML comment markers.
 
-``python -m benchmarks.render`` reads ``results/published/<condition>/<engine>.jsonl`` and
-the committed manifests, and rewrites each ``<!-- benchmark:ID:start -->`` to ``<!-- benchmark:ID:end -->`` block. A table
-takes whole runs of the committed manifest only, from an unchanged tree, with the metrics
-version and thread count of ``input``; each file that is left out is named. A block with no result stays as it is. The same files give the
-same text.
+``python -m benchmarks.render`` reads ``results/published/<condition>/<engine>.jsonl`` and the
+committed manifests, and rewrites each ``<!-- benchmark:ID:start -->`` to
+``<!-- benchmark:ID:end -->`` block.
+
+A table takes whole runs of the committed manifest only, from an unchanged tree, with the
+metrics version and thread count of ``input``; each file that is left out is named. A block
+with no result stays as it is. The same files give the same text.
 """
 from __future__ import annotations
 
 import argparse
 import re
 import statistics
+import subprocess
 from pathlib import Path
 from typing import Optional
 
@@ -179,8 +182,18 @@ def _replace_block(text: str, marker: str, content: str) -> str:
     return pattern.sub(lambda _: block, text)
 
 
+def _check_committed(manifests: Path) -> None:
+    """Refuse when a manifest of this tree differs from its commit."""
+    if not manifests.is_dir() or not manifests.resolve().is_relative_to(BENCH_DIR.parent.resolve()):
+        return
+    changed = subprocess.check_output(["git", "-C", str(manifests), "status", "--porcelain", "--", "."], text=True)
+    if changed:
+        raise SystemExit(f"{manifests} holds manifests that are not committed:\n{changed}")
+
+
 def render_all(published: Path = PUBLISHED_DIR, repo: Path = REPO, manifests: Path = MANIFEST_DIR) -> list[Path]:
     """Write every block that has results. Gives the files that changed."""
+    _check_committed(manifests)
     changed: list[Path] = []
     for marker, document, conditions in SECTIONS:
         tables = []

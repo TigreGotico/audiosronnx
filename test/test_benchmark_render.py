@@ -1,5 +1,6 @@
 """Docs tables from fake result files, and the floor of the published rows."""
 import json
+import subprocess
 
 import pytest
 
@@ -218,3 +219,23 @@ def test_the_command_takes_other_folders(repo, tmp_path):
     _write(published, "gtcrn", [3.0])
     render.main(["--results", str(published), "--repo", str(repo), "--manifests", str(repo)])
     assert "| gtcrn |" in (repo / "docs" / "denoising.md").read_text()
+
+
+def test_a_manifest_that_is_not_committed_is_refused(monkeypatch, tmp_path):
+    def git(*args):
+        subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True,
+                       capture_output=True)
+
+    manifests = tmp_path / "benchmarks" / "manifests"
+    manifests.mkdir(parents=True)
+    monkeypatch.setattr(render, "BENCH_DIR", tmp_path / "benchmarks")
+    git("init")
+    (manifests / "voicebank.json").write_text(json.dumps(MANIFEST))
+    with pytest.raises(SystemExit, match="not committed"):
+        render.render_all(tmp_path / "published", tmp_path, manifests)
+    git("add", ".")
+    git("commit", "-m", "m")
+    assert render.render_all(tmp_path / "published", tmp_path, manifests) == []
+    (manifests / "voicebank.json").write_text(json.dumps({**MANIFEST, "seed": 2}))
+    with pytest.raises(SystemExit, match="voicebank.json"):
+        render.render_all(tmp_path / "published", tmp_path, manifests)

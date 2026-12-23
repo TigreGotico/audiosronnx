@@ -387,3 +387,15 @@ def test_the_correlation_limit_parts_a_late_copy_from_a_resynthesis():
     resynthesis = np.fft.irfft(np.abs(frames) * phase, 500, axis=1).ravel().astype(np.float32)
     assert score._delay_ms(noisy, ref, SR)[1] >= MIN_CORRELATION
     assert score._delay_ms(resynthesis, ref, SR)[1] < MIN_CORRELATION
+
+
+def test_the_correlation_limit_keeps_the_delay_of_real_speech_in_noise():
+    sf = pytest.importorskip("soundfile")
+    from benchmarks.render import MIN_CORRELATION
+
+    speech, rate = sf.read(ROOT / "test" / "resources" / "speech16k.wav", dtype="float32")
+    late = np.concatenate([np.zeros(rate // 100, np.float32), speech[:-rate // 100]])
+    noise = _noise(2, seconds=len(speech) / rate)
+    noisy = late + noise * (speech.std() / noise.std()) * 10 ** (5 / 20)  # -5 dB SNR
+    delay, correlation = score._delay_ms(noisy, speech, rate)
+    assert delay == 10.0 and correlation >= MIN_CORRELATION
