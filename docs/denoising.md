@@ -36,6 +36,7 @@ loaded as a denoiser by accident.
 | [mossformergan](#mossformergan) | 16 kHz | Apache-2.0 | MossFormer metric-GAN |
 | [voicefixer](#voicefixer) | 44.1 kHz | MIT | general *restoration*, not denoising alone |
 | [voiceisolator](#voiceisolator) | 16 kHz | **other** | keeps one speaker, removes other voices; streaming |
+| [inworld](#inworld) | **48 kHz** | Apache-2.0 | keeps the main speaker; attention and Mamba; heavy |
 | [unipase](#unipase) | 16 kHz | MIT | *universal enhancement*: noise + reverb, generative WavLM |
 | [deepfilternet](#deepfilternet) | 48 kHz | MIT | needs the `deepfilternet` extra |
 
@@ -98,7 +99,8 @@ If you only read one line: **use `dpdfnet`**. It needs no optional dependencies,
 | several defects at once | **voicefixer** | restoration, not denoising: noise + reverb + clipping + band loss |
 | to reproduce published results | **frcrn**, **cmgan**, **mpsenet (`vb`)** | these are the checkpoints those numbers came from |
 | a recording damaged several ways at once | **voicefixer** | restores noise, reverb, clipping and band loss together |
-| to remove other voices, not only noise | **voiceisolator** | target-speaker extraction, enrolled live or from a clip |
+| to keep one speaker that you choose, or to stream | **voiceisolator** | target-speaker extraction, enrolled live or from a clip |
+| to keep the main speaker of a 48 kHz recording | **inworld** | for recordings made at 48 kHz; removes noise, music and background voices; no enrollment |
 | noise + reverb, SSL-model quality, size no object | **unipase** | generative WavLM enhancement; 16 kHz |
 
 Engines are kept even when something else beats them, so a result can be reproduced or an
@@ -116,9 +118,8 @@ and 48 kHz, and is among the strongest measured here.
 
 Then adjust:
 
-- **Fullband source (48 kHz) and quality matters most**: `mossformer2`. It is the only
-  engine besides dpdfnet and deepfilternet that keeps content above 8 kHz, and the
-  strongest of those.
+- **Fullband source (48 kHz) and quality matters most**: `mossformer2`. Like `dpdfnet`,
+  `deepfilternet` and `inworld`, it keeps content above 8 kHz.
 - **Footprint is the constraint**: `gtcrn`, or `mpsenet` if you want a full spectral model.
 - **Reproducing published benchmarks**: `frcrn`, `cmgan` or `mpsenet` (`vb`).
 - **Already depend on `libdf`**: `deepfilternet`.
@@ -342,9 +343,9 @@ against upstream.
 ## voiceisolator
 
 Scicom's voice isolator (Zolkepli, *The Voice on the Line*, arXiv:2610.35272) keeps **one
-speaker** and removes every other voice as well as the noise. Every other engine here keeps
-all speech, so it is the one to use when the problem is a second person, a TV or a meeting
-room rather than hiss.
+speaker** and removes every other voice as well as the noise. Use it when the problem is a
+second person, a TV or a meeting room rather than hiss. It is not the Inworld model of the
+same name: see [inworld](#inworld).
 
 ```python
 load_denoise("voiceisolator")                          # enrolls live from the input
@@ -402,6 +403,52 @@ enrollment still moved the result toward the enrolled voice.
 **License:** the upstream model card declares `license: other` and publishes no license
 text. The terms of the upstream repositories apply. The graphs download from
 `OpenVoiceOS-Model-Exports/voiceisolator`.
+
+## inworld
+
+Inworld's Voice Isolator v1 (the offline model, 64 M parameters) keeps the **main speaker**
+of a 48 kHz recording. It removes noise, music and background voices, and it reduces late
+reverberation. The network splits the spectrum into bands. Attention along time and Mamba
+scans along time and across bands then predict a correction that is added to the input.
+
+```python
+load_denoise("inworld")
+```
+
+`inworld` and [`voiceisolator`](#voiceisolator) are different models from different authors:
+
+| | `inworld` | `voiceisolator` |
+|---|---|---|
+| Upstream | Inworld AI, *Voice Isolator v1* | Scicom, *voice-isolator* |
+| Rate | 48 kHz | 16 kHz |
+| Speaker it keeps | the main speaker of the recording | the enrolled speaker |
+| Streaming | no: it reads 8 s windows | yes, with 10 ms of delay |
+| License | Apache-2.0 | "other", with no license text |
+
+A clip of 8 s or less is a single pass. A longer clip runs in 8 s windows with 2 s linear
+crossfades, and the last window ends at the end of the clip, as upstream does. The STFT and
+the windows run in numpy.
+
+**Cost.** The engine is many times slower than realtime on a CPU. One 8 s window takes about
+210 CPU seconds, and a longer recording runs one window for every 6 s: about 35 CPU seconds
+for each second of audio. A full window needs about 3 GB of memory. Use `dpdfnet` when noise is
+the only problem.
+
+**Give it 48 kHz recordings.** The model is built for them. The engine resamples a recording
+at a lower rate, but the band above that recording stays empty, and the model can then remove
+clean speech. The upstream code does the same. On four clean clips of 3 s, `speech8k.wav`
+and `two_voices.flac` from 1 s to 4 s stay almost unchanged. `two_voices.flac` from 7 s to
+10 s loses 3 dB at 2-4 kHz and 7 dB at 4-7 kHz. `speech16k.wav` loses 9 dB and 14 dB there, and
+its correlation with the input is only 0.54.
+
+The loss is not predictable from the rate. For a recording at 8 or 16 kHz, use `dpdfnet`
+against noise: on the same clips its correlation is 0.998 or more. Use `voiceisolator`
+against other voices.
+
+The graph is a third-party export of the upstream weights and downloads from
+`Younicorn/voice-isolator-ONNX`. `conversion/check_inworld.py` compares the engine with the
+upstream PyTorch pipeline, and the tests compare it with the golden renders that upstream
+publishes. Upstream's realtime model and Voice Isolator v1.5 are not included.
 
 ## deepfilternet
 
