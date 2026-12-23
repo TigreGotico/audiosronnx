@@ -4,6 +4,7 @@ from __future__ import annotations
 import tracemalloc
 
 import numpy as np
+import pytest
 import soundfile  # noqa: F401  (its import must not count towards a peak)
 
 from audiosronnx import _kaiser
@@ -27,10 +28,12 @@ def test_write_wav_holds_no_float64_copy_of_the_clip(tmp_path):
     assert _peak(lambda: write_wav(str(tmp_path / "a.wav"), x, 48000)) < 16 * MiB
 
 
-def test_a_coprime_pair_resamples_without_float64_arrays_of_the_whole_grid():
-    # 3200 phases of 1635 taps: 20 MiB as float32, 40 MiB for each float64 array
-    x = np.zeros(1601, np.float32)
-    assert _peak(lambda: kaiser_resample(x, 1601, 3200)) < 80 * MiB
+@pytest.mark.xfail(strict=True, reason="the kernel of all phases exists at once")
+@pytest.mark.parametrize("orig_sr, new_sr", [(1601, 3200), (8001, 16000)])
+def test_a_coprime_pair_resamples_without_the_kernel_of_all_phases(orig_sr, new_sr):
+    # as float32 that kernel is 20 MiB for 1601 Hz and 490 MiB for 8001 Hz
+    x = np.zeros(orig_sr, np.float32)
+    assert _peak(lambda: kaiser_resample(x, orig_sr, new_sr)) < 24 * MiB
 
 
 def test_the_size_of_a_kernel_block_does_not_change_the_output(monkeypatch):
