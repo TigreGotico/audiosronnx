@@ -7,7 +7,8 @@ SNR is over the whole clip, not over active speech. The noise of the ``snr*`` co
 is the clip's own VoiceBank residual (noisy minus clean), scaled to the SNR.
 
 ``sr8k`` and ``sr16k`` use the resampler of the package. It is at about -15 dB just above
-the new Nyquist frequency and -26 dB 250 Hz above it, so a little energy folds back.
+the new Nyquist frequency, and at -26 dB at 250 Hz above it for sr8k and at 500 Hz above it
+for sr16k, so a little energy folds back.
 """
 from __future__ import annotations
 
