@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from audiosronnx import ENGINE_REGISTRY, available_denoisers, available_models, get_engine, load_denoise
+from audiosronnx._kaiser import kaiser_resample
 from audiosronnx.engines.deepfilternet import DeepFilterNetAdapter
 
 
@@ -61,3 +62,54 @@ def test_deep_filter_is_freq_major_and_only_touches_low_bins():
     out = adapter._deep_filter(spec, coefs.reshape(1, frames, 96 * 5 * 2), frames)
     assert np.allclose(out[0, :, :96].real, spec[0, :, :96].real)   # low bins reproduced
     assert np.allclose(out[0, :, 96:], spec[0, :, 96:])             # high bins untouched
+
+
+class _Graph:
+    """Stands for one ONNX session: ``run`` returns what ``outputs`` makes of the feeds."""
+
+    def __init__(self, outputs):
+        self.run = lambda _names, feeds: outputs(feeds)
+
+
+def _identity_coefs(feeds):
+    frames = feeds["emb"].shape[2]
+    coefs = np.zeros((1, frames, 96, 5, 2), dtype=np.float32)
+    coefs[:, :, :, 2, 0] = 1.0  # the tap of the current frame
+    return [coefs.reshape(1, frames, 960)]
+
+
+@pytest.fixture
+def pass_through():
+    """The adapter with a model that changes nothing, around the real ``libdf`` STFT."""
+    libdf = pytest.importorskip("libdf")
+    adapter = DeepFilterNetAdapter.__new__(DeepFilterNetAdapter)  # no weights needed
+    adapter._mask_only = False
+    adapter._df = libdf.DF(sr=48000, fft_size=960, hop_size=480, nb_bands=32, min_nb_erb_freqs=2)
+    adapter._erb_fb = adapter._df.erb_widths()
+    adapter._enc = _Graph(lambda feeds: [feeds["feat_erb"]] * 7)
+    adapter._erb_dec = _Graph(lambda feeds: [np.ones_like(feeds["emb"])])  # unit gains
+    adapter._df_dec = _Graph(_identity_coefs)
+    return adapter
+
+
+def _noise(n: int) -> np.ndarray:
+    return np.random.default_rng(0).uniform(-0.5, 0.5, n).astype(np.float32)
+
+
+@pytest.mark.xfail(strict=True, reason="the output is 10 ms late")
+@pytest.mark.parametrize("n", [1, 100, 479, 481, 48000, 48123])
+def test_the_output_is_aligned_with_the_input(pass_through, n):
+    x = _noise(n)
+    out, rate = pass_through.denoise(x, sample_rate=48000)
+    assert rate == 48000 and out.shape == x.shape
+    assert np.max(np.abs(out - x)) < 1e-5
+
+
+@pytest.mark.xfail(strict=True, reason="the output is 10 ms late")
+def test_the_output_of_another_rate_is_aligned_with_the_resampled_input(pass_through):
+    x = _noise(16007)
+    out, rate = pass_through.denoise(x, sample_rate=16000)
+    expected = kaiser_resample(x, 16000, 48000)
+    assert rate == 48000 and out.shape == expected.shape
+    assert np.max(np.abs(out - expected)) < 1e-5
+
