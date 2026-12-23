@@ -1,49 +1,34 @@
-"""Render promoted summaries into the docs, between HTML comment markers.
+"""Render the result files into the docs, between HTML comment markers.
 
-``render.py`` reads only ``benchmarks/results/published/*.summary.json`` — the
-files a human deliberately promoted — and rewrites the block between
-``<!-- benchmark:{id}:start -->`` and ``<!-- benchmark:{id}:end -->`` in each
-target document. Everything outside the markers, including the hand-written
-decision guides, is left untouched.
-
-It is **idempotent**: running it twice produces no diff. Tables are sorted
-deterministically, floats are formatted to a fixed precision, and the block is
-byte-for-byte reproducible from the summary JSON.
+``python -m benchmarks.render`` reads ``results/published/<condition>/<engine>.jsonl`` and
+rewrites each ``<!-- benchmark:ID:start -->`` to ``<!-- benchmark:ID:end -->`` block. A block
+with no result stays as it is. The same files give the same text.
 """
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
+
+from . import results
+from .score import keys
 
 BENCH_DIR = Path(__file__).resolve().parent
 PUBLISHED_DIR = BENCH_DIR / "results" / "published"
 REPO = BENCH_DIR.parent
 
-# Which published summary feeds which marker in which file.
-TARGETS = [
-    ("denoise", REPO / "docs" / "denoising.md", "benchmark:denoise"),
-    ("enhance", REPO / "docs" / "denoising.md", "benchmark:enhance"),
-    ("sr", REPO / "docs" / "engines.md", "benchmark:sr"),
+#: marker, document, conditions
+SECTIONS = [
+    ("benchmark:denoise", "docs/denoising.md", ("noisy", "snr0", "snr5", "snr10", "snr20", "clean")),
+    ("benchmark:enhance", "docs/denoising.md", ("restore",)),
+    ("benchmark:sr", "docs/engines.md", ("sr8k", "sr16k")),
+    ("benchmark:separate", "docs/separation.md", ("sep0db",)),
 ]
-
-# Secondary metric columns shown per track (in order), beyond the primary.
-SECONDARY_COLUMNS = {
-    "denoise": [("dnsmos.sig", "SIG"), ("si_sdr", "SI-SDR"), ("stoi", "STOI")],
-    "enhance": [("sigmos.ovrl", "SIGMOS"), ("stoi", "STOI"), ("mcd", "MCD↓")],
-    "sr": [("lsd", "LSD↓"), ("mel_l1", "mel-L1↓")],
-}
-PRIMARY_LABEL = {
-    "denoise": "DNSMOS", "enhance": "DNSMOS", "sr": "SIGMOS",
-}
-
-
-def _fmt(v) -> str:
-    if v is None:
-        return "—"
-    if isinstance(v, (int, float)):
-        return f"{v:.3f}"
-    return str(v)
+#: the metric of the first table of each condition; other conditions use DNSMOS
+_HEADLINE = {"sr8k": "sigmos.ovrl", "sr16k": "sigmos.ovrl", "restore": "sigmos.ovrl", "sep0db": "si_sdri"}
+_LABELS = {"dnsmos.ovrl": "DNSMOS OVRL", "dnsmos.sig": "DNSMOS SIG", "dnsmos.bak": "DNSMOS BAK",
+           "sigmos.ovrl": "SIGMOS OVRL", "si_sdr": "SI-SDR dB", "si_sdri": "SI-SDRi dB",
+           "stoi": "STOI", "estoi": "ESTOI", "lsd": "LSD ↓", "mel_l1": "mel-L1 ↓", "mcd": "MCD ↓",
+           "speaker_similarity": "Speaker similarity"}
 
 
 def _size(bytes_) -> str:
@@ -53,100 +38,118 @@ def _size(bytes_) -> str:
     return f"{mb:.1f} MB" if mb >= 1 else f"{bytes_ / 1e3:.0f} KB"
 
 
-def _rtf(v) -> str:
-    return f"{v:.3f}×" if isinstance(v, (int, float)) else "—"
+def _mean(entry: dict) -> str:
+    return f"{entry['mean']:.3f}" if "mean" in entry else "—"
 
 
-def render_table(summary: dict) -> str:
-    kind = summary["kind"]
-    primary = summary["primary"]
-    prov = summary["provenance"]
-    secondaries = SECONDARY_COLUMNS.get(kind, [])
+def _diff(entry: dict) -> str:
+    if "diff" not in entry:
+        return "—"
+    return f"{entry['diff']:+.3f} [{entry['diff_low']:+.3f}, {entry['diff_high']:+.3f}]"
 
-    scored = [e for e in summary["engines"] if e.get("metrics", {}).get(primary) is not None]
-    missing = [e for e in summary["engines"] if e.get("metrics", {}).get(primary) is None]
-    scored.sort(key=lambda e: e["metrics"][primary], reverse=True)
 
-    header = ["Engine", PRIMARY_LABEL.get(kind, "Primary")]
-    header += [label for _, label in secondaries]
-    header += ["Spk-sim", "RTF", "Size", "License"]
-    lines = ["| " + " | ".join(header) + " |",
-             "|" + "|".join(["---"] * len(header)) + "|"]
+def _table(header: list[str], rows: list[list]) -> str:
+    lines = [header, ["---"] * len(header), *rows]
+    return "\n".join("| " + " | ".join(str(c).replace("|", "\\|") for c in line) + " |" for line in lines)
 
-    for i, e in enumerate(scored):
-        m = e["metrics"]
-        name = f"**{e['alias']}**" + (" — SOTA (measured)" if i == 0 else "")
-        cells = [name, _fmt(m.get(primary))]
-        cells += [_fmt(m.get(key)) for key, _ in secondaries]
-        cells += [_fmt(m.get("speaker_similarity")), _rtf(e.get("rtf_median")),
-                  _size(e.get("model_bytes")), e.get("license") or "—"]
-        lines.append("| " + " | ".join(cells) + " |")
 
-    for e in missing:
-        note = e.get("status", "unavailable")
-        lines.append(f"| {e['alias']} | _{note}_ |" + " |" * (len(header) - 2))
+def _results(folder: Path) -> dict:
+    """``{engine: (header, rows)}`` of the whole runs of one condition."""
+    found = {path.stem: results.read(path) for path in sorted(folder.glob("*.jsonl"))
+             if not re.search(r"\.part\d+of\d+$", path.stem)}
+    return {engine: result for engine, result in found.items() if result[1]}
 
-    prov_bits = [f"dataset `{prov.get('dataset')}`"]
-    if prov.get("revision"):
-        prov_bits.append(f"rev `{prov['revision'][:10]}`")
-    if prov.get("input_rate"):
-        prov_bits.append(f"{prov['input_rate']} Hz input")
-    prov_bits += [f"seed {prov.get('seed')}", f"{prov.get('limit')} files",
-                  prov.get("date", "")]
-    provenance = ", ".join(b for b in prov_bits if b)
 
-    body = [
-        "",
-        f"_**Provisional — full run pending.** Smoke subset only._ Scored with "
-        f"`speechonnxmetrics`; {provenance}.",
-        "",
-        "\n".join(lines),
-        "",
-        "Higher is better except columns marked ↓. Non-reference MOS (DNSMOS, "
-        "SIGMOS) scores the output alone; intrusive columns compare against the "
-        "clean reference. `Spk-sim` is speaker-embedding cosine — a low value flags "
-        "an engine that resynthesised a different-sounding voice.",
-        "",
+def _condition(condition: str, found: dict) -> str:
+    """The tables of one condition. ``found`` holds ``input``, the baseline."""
+    baseline = found["input"]
+    summaries = {engine: results.summarize(result, baseline) for engine, result in found.items()}
+    head = _HEADLINE.get(condition, "dnsmos.ovrl")
+    # every headline metric is higher-is-better; an engine with no difference comes last
+    engines = sorted((e for e in found if e != "input"),
+                     key=lambda e: (-summaries[e][head].get("diff", float("-inf")), e))
+
+    main = []
+    for engine in ["input", *engines]:
+        header, rows = found[engine]
+        entry = summaries[engine][head]
+        failed = sum(entry["failed"].values())
+        if engine == "input":
+            main.append(["input (untouched)", "—", _mean(entry), "—", entry["n"], failed, *["—"] * 7])
+            continue
+        speed = results.speed(rows)
+        main.append([engine, _diff(entry), _mean(entry), entry["pairs"], entry["n"], failed,
+                     "—" if speed["rtf"] is None else f"{speed['rtf']:.3f}", speed["cpu"], header["threads"],
+                     f"{speed['load_s']:.2f}", f"{speed['peak_mb']:.0f}", _size(header["model_bytes"]),
+                     header["license"]])
+
+    others = [k for k in keys(condition) if k != head]
+    more = []
+    for engine in ["input", *engines]:
+        cells = [summaries[engine][k] for k in others]
+        more.append([engine, *(_mean(c) if engine == "input" or "diff" not in c
+                               else f"{_mean(c)} ({_diff(c)})" for c in cells)])
+
+    failures = [f"- {engine}, {_LABELS[key]}, {count} of {len(found[engine][1])} clips: "
+                + " ".join(reason.split())
+                for engine in ["input", *engines] for key, entry in summaries[engine].items()
+                for reason, count in sorted(entry["failed"].items())]
+
+    headers = [found[e][0] for e in ["input", *engines]]
+    versions = sorted({", ".join(f"{name} {v}" for name, v in sorted(h["versions"].items())) for h in headers})
+    commits = sorted({h["commit"][:10] for h in headers})
+    first = headers[0]
+    parts = [
+        f"### `{condition}`",
+        f"Dataset `{first['dataset']}`, revision `{first['revision'][:10]}`, seed {first['seed']}. "
+        f"Versions: {'; '.join(versions)}. Commit: {', '.join(f'`{c}`' for c in commits)}.",
+        _table(["Engine", f"{_LABELS[head]}: difference to input [95 %]", "Mean", "Pairs", "Scored",
+                "Failed", "Median RTF", "CPU", "Threads", "Load s", "Peak MB", "Model size", "Licence"], main),
+        "Other metrics: the mean, then the difference to the input.",
+        _table(["Engine", *(_LABELS[k] for k in others)], more),
     ]
-    return "\n".join(body)
+    if failures:
+        parts.append("Failed scores:\n\n" + "\n".join(failures))
+    return "\n\n".join(parts)
 
 
 def _replace_block(text: str, marker: str, content: str) -> str:
     start = f"<!-- {marker}:start -->"
     end = f"<!-- {marker}:end -->"
-    block = f"{start}\n{content}\n{end}"
+    block = f"{start}\n\n{content}\n\n{end}"
     pattern = re.compile(re.escape(start) + r".*?" + re.escape(end), re.DOTALL)
-    if pattern.search(text):
-        return pattern.sub(lambda _: block, text)
-    raise KeyError(f"marker {marker!r} not found in target document")
+    if not pattern.search(text):
+        raise KeyError(f"marker {marker!r} not found in target document")
+    return pattern.sub(lambda _: block, text)
 
 
-def render_all() -> list[Path]:
-    """Render every promoted summary into its target document. Returns changed files."""
+def render_all(published: Path = PUBLISHED_DIR, repo: Path = REPO) -> list[Path]:
+    """Write every block that has results. Gives the files that changed."""
     changed: list[Path] = []
-    for kind, path, marker in TARGETS:
-        summary_file = PUBLISHED_DIR / f"{kind}.summary.json"
-        if not summary_file.is_file():
+    for marker, document, conditions in SECTIONS:
+        tables = []
+        for condition in conditions:
+            found = _results(published / condition)
+            if "input" in found and len(found) > 1:
+                tables.append(_condition(condition, found))
+            else:
+                missing = "engine results" if "input" in found else "input.jsonl"
+                print(f"{marker}: no {missing} for {condition}")
+        if not tables:
+            print(f"{marker}: table in {document} left as it is")
             continue
-        if not path.is_file():
-            continue
-        summary = json.loads(summary_file.read_text())
-        content = render_table(summary)
-        text = path.read_text()
-        new = _replace_block(text, marker, content)
+        path = repo / document
+        text = path.read_text(encoding="utf-8")
+        new = _replace_block(text, marker, "\n\n".join(tables))
         if new != text:
-            path.write_text(new)
+            path.write_text(new, encoding="utf-8")
             changed.append(path)
     return changed
 
 
 def main() -> int:
-    changed = render_all()
-    if changed:
-        for p in changed:
-            print(f"updated {p}")
-    else:
-        print("no changes (docs already match published summaries)")
+    for path in render_all():
+        print(f"updated {path}")
     return 0
 
 

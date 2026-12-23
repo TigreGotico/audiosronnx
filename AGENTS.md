@@ -39,5 +39,5 @@ The default suite downloads weights for the end-to-end engine tests. An engine t
 - No torch at runtime. Torch is only in the `convert` extra.
 - An engine ships only when it exports to a single static ONNX graph, runs on CPU, and matches the upstream pipeline end to end. `docs/not-shipped.md` records each refused model.
 - Keep an engine even when another engine scores higher, so published results stay reproducible.
-- Measured tables in the docs come only from `benchmarks/results/published/*.summary.json`, through `benchmarks/render.py`. Do not edit the text between the `benchmark:` markers by hand.
+- Measured tables in the docs come only from `benchmarks/results/published/<condition>/<engine>.jsonl`, through `benchmarks/render.py`. Do not edit the text between the `benchmark:` markers by hand.
 - Pin every Hugging Face download by revision.

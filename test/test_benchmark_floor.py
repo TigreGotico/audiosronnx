@@ -3,6 +3,7 @@
 It downloads weights and audio. It scores the first clips of each default engine again and
 fails when one scores below its row in the published result file, less ``EPSILON``. A red
 result is a real regression: a model, the DSP or the metrics library moved the number.
+It skips only while no result is published.
 """
 from __future__ import annotations
 
@@ -24,12 +25,13 @@ def test_default_engine_meets_its_published_scores(engine, condition, key, tmp_p
     pytest.importorskip("pyarrow")
     from benchmarks import results, run
 
-    published = run.OUT_DIR / condition / f"{engine}.jsonl"
-    if not published.is_file():
-        pytest.skip(f"no published result: {published}")
-    header, rows = results.read(published)
-    floor = {row["id"]: row["scores"][key] for row in rows}
+    published = results.published_floor(run.OUT_DIR, condition, engine, key)
+    if published is None:
+        pytest.skip("no result is published")
+    header, floor = published
 
     _, again = results.read(run.run(engine, condition, tmp_path, limit=CLIPS, threads=header["threads"]))
     for row in again:
+        assert row["id"] in floor, f"the published result has no score for {row['id']}"
+        assert row["scores"][key] is not None, row["errors"]
         assert row["scores"][key] >= floor[row["id"]] - EPSILON, row["id"]

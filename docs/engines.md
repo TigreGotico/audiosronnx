@@ -1,7 +1,7 @@
 # Bandwidth-extension engines
 <!-- agent-hint
 covers: every bandwidth-extension engine, the measured board, precision
-source: audiosronnx/engines/, audiosronnx/api.py, benchmarks/results/published/
+source: audiosronnx/engines/, audiosronnx/api.py, benchmarks/
 generated: the table between the benchmark markers (benchmarks/render.py)
 verify: python3 -c "import audiosronnx as a;t=open('docs/engines.md').read();m=[e for e in a.available_models() if e not in a.available_denoisers() and '## '+e not in t];print(m);assert not m"
 see: docs/index.md
@@ -41,15 +41,20 @@ high band it produces as invented.
 
 ## Measured board
 
-Every engine is scored on the first `--limit` rows of the **VCTK** train split, in dataset
-order — clean 48 kHz speech downsampled to a narrowband input, then reconstructed — with the `speechonnxmetrics` library.
-The published board (`benchmarks/results/published/sr.summary.json`) holds 4 rows and
-3 engines (`hifiganbwe`, `lavasr`, `novasr`). `python -m benchmarks.run --kind sr` regenerates it. The headline is **SIGMOS OVRL**, a
-no-reference 48 kHz perceptual MOS; LSD and mel-L1 measure spectral faithfulness against
-the true fullband signal. The two axes disagree on purpose: a *generative* engine
-(`sidon`, `callenhancer`, `flowhigh`) can sound excellent on SIGMOS while scoring poorly
-on LSD, because it resynthesises plausible high-frequency detail rather than recovering
-the exact spectrum. Rank generative engines on SIGMOS and filtering engines on LSD.
+The board scores each engine on the same clips of **VCTK**, at 8 and at 16 kHz input, against
+the 48 kHz original. [benchmark.md](benchmark.md) gives the clip set, the metrics and the
+commands. A table marked **Provisional** comes from a smoke subset of a few clips.
+
+```bash
+python -m benchmarks.run --engine input --condition sr8k
+python -m benchmarks.run --engine lavasr --condition sr8k
+python -m benchmarks.render
+```
+
+SIGMOS scores the output alone. LSD and mel-L1 measure how near the output is to the true
+full band. A generative engine (`sidon`, `callenhancer`, `flowhigh`) can score well on SIGMOS
+and badly on LSD, because it makes plausible high-frequency detail. Rank generative engines
+on SIGMOS and filtering engines on LSD.
 
 <!-- benchmark:sr:start -->
 
@@ -129,10 +134,9 @@ level.
 
 ### Intelligibility and speaker identity
 
-The published results (`benchmarks/results/published/sr.summary.json`) have no
-intelligibility measurement and no speaker-similarity measurement for `lavasr` or `novasr`.
-They score 4 VCTK files at 8 kHz input with SIGMOS, LSD and mel-L1. The `lavasr` row does
-not describe the current engine.
+The [measured board](#measured-board) has no intelligibility metric for bandwidth extension.
+A table marked Provisional also has no speaker similarity for `lavasr` or `novasr`, and its
+`lavasr` row does not describe the current engine.
 
 ## hifiganbwe
 

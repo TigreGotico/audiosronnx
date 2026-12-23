@@ -117,6 +117,21 @@ def speed(rows: list[dict]) -> dict:
             "peak_mb": max(row["peak_mb"] for row in mine)}
 
 
+def published_floor(published: Path, condition: str, engine: str, key: str) -> Optional[tuple[dict, dict]]:
+    """``(header, {clip id: score})`` of a published result. ``None`` while nothing is
+    published; after that, a result that is not there is an error."""
+    if not any(published.glob("*/*.jsonl")):
+        return None
+    path = published / condition / f"{engine}.jsonl"
+    if not path.is_file():
+        raise FileNotFoundError(f"no published result: {path}")
+    header, rows = read(path)
+    scores = {row["id"]: row["scores"][key] for row in rows if row["scores"].get(key) is not None}
+    if not scores:
+        raise ValueError(f"{path} has no score for {key}")
+    return header, scores
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["merge"])

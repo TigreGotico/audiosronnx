@@ -1,7 +1,7 @@
 # Denoising
 <!-- agent-hint
 covers: every denoise engine, the measured board, how to choose one
-source: audiosronnx/engines/, audiosronnx/api.py, benchmarks/results/published/
+source: audiosronnx/engines/, audiosronnx/api.py, benchmarks/
 generated: the tables between the benchmark markers (benchmarks/render.py)
 verify: python3 -c "import re,audiosronnx as a;t=open('docs/denoising.md').read();m=[d for d in a.available_denoisers() if '## '+d not in t];print(m);assert not m"
 see: docs/index.md
@@ -44,15 +44,19 @@ The board below gives the measured size of each engine it scores.
 
 ## Measured board
 
-Every denoiser is scored on the first `--limit` paired files of the **VoiceBank+DEMAND**
-test set — real recorded noise, the same files for every engine. The published board
-(`benchmarks/results/published/denoise.summary.json`) holds 4 files and 2 engines
-(`dpdfnet`, `gtcrn`), scored with the `speechonnxmetrics` library.
-The board is reproducible: `python -m benchmarks.run --kind denoise` regenerates it,
-and `benchmarks/render.py` writes the table below. **DNSMOS OVRL** (a no-reference
-perceptual MOS) is the headline; SI-SDR and STOI report waveform fidelity against the
-clean reference. Read the two together — a metric-GAN can raise perceptual MOS while
-moving the waveform away from the reference, and only the pair reveals that.
+The board scores each engine on the same clips of the **VoiceBank-DEMAND** test set, which
+has two speakers: as published, mixed again at 0, 5, 10 and 20 dB SNR, and with no noise.
+[benchmark.md](benchmark.md) gives the conditions, the metrics and the commands. A table
+marked **Provisional** comes from a smoke subset of a few clips.
+
+```bash
+python -m benchmarks.run --engine input --condition noisy
+python -m benchmarks.run --engine gtcrn --condition noisy
+python -m benchmarks.render
+```
+
+Read the metrics together. A metric-GAN can raise the perceptual score while it moves the
+waveform away from the reference.
 
 <!-- benchmark:denoise:start -->
 
@@ -67,9 +71,8 @@ Higher is better except columns marked ↓. Non-reference MOS (DNSMOS, SIGMOS) s
 
 <!-- benchmark:denoise:end -->
 
-The restoration engine `voicefixer` also runs on a compound-degradation board (noise +
-reverb + band loss stacked), where it is scored as a holistic restorer rather than a
-plain denoiser:
+The restoration engine `voicefixer` also runs on the `restore` condition (noise, reverb and
+band loss together) on VCTK clips:
 
 <!-- benchmark:enhance:start -->
 
