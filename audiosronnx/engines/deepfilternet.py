@@ -136,7 +136,10 @@ class DeepFilterNetAdapter(Denoiser):
 
         if sample_rate != _SR:
             audio = np.asarray(kaiser_resample(audio, sample_rate, _SR), dtype=np.float32)
-        x = np.ascontiguousarray(audio, dtype=np.float32).reshape(1, -1)
+        # libdf analysis plus synthesis delays the signal by one window less one hop. Pad and
+        # cut as upstream df/enhance.py does.
+        n = audio.shape[0]
+        x = np.ascontiguousarray(np.pad(audio, (0, _FFT)), dtype=np.float32).reshape(1, -1)
 
         spec = self._df.analysis(x)                       # [1, T, F] complex
         frames = spec.shape[1]
@@ -158,7 +161,8 @@ class DeepFilterNetAdapter(Denoiser):
             coefs = self._df_dec.run(None, {"emb": emb, "c0": c0})[0]
             spec = self._deep_filter(spec, coefs, frames)
 
-        return np.asarray(self._df.synthesis(spec), dtype=np.float32).reshape(-1)
+        out = np.asarray(self._df.synthesis(spec), dtype=np.float32).reshape(-1)
+        return out[_FFT - _HOP:][:n]
 
 
 register_engine(EngineEntry(

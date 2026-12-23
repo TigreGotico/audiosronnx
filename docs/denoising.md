@@ -456,6 +456,8 @@ DeepFilterNet3 (Schröter et al.): an ERB-band gain mask followed by *deep filte
 short complex FIR filter per low-frequency bin across neighbouring frames, recovering
 detail a real-valued mask cannot.
 
+The output is 48 kHz audio that is aligned with the input and has the same duration.
+
 It runs as three ONNX graphs, and its STFT/ERB analysis and synthesis come from the `libdf`
 Rust wheel:
 

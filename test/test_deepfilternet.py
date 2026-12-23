@@ -96,7 +96,6 @@ def _noise(n: int) -> np.ndarray:
     return np.random.default_rng(0).uniform(-0.5, 0.5, n).astype(np.float32)
 
 
-@pytest.mark.xfail(strict=True, reason="the output is 10 ms late")
 @pytest.mark.parametrize("n", [1, 100, 479, 481, 48000, 48123])
 def test_the_output_is_aligned_with_the_input(pass_through, n):
     x = _noise(n)
@@ -105,7 +104,6 @@ def test_the_output_is_aligned_with_the_input(pass_through, n):
     assert np.max(np.abs(out - x)) < 1e-5
 
 
-@pytest.mark.xfail(strict=True, reason="the output is 10 ms late")
 def test_the_output_of_another_rate_is_aligned_with_the_resampled_input(pass_through):
     x = _noise(16007)
     out, rate = pass_through.denoise(x, sample_rate=16000)
