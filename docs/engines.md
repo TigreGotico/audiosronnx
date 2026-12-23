@@ -83,7 +83,8 @@ sr = load_sr("lavasr", denoise=True, cutoff_hz=6000)
 ## novasr
 
 A small conv1d / BigVGAN-snake generator that upsamples 16 kHz to 48 kHz in one
-time-domain pass. It is light on memory, and suits on-device use and quick dataset passes.
+time-domain pass. It is light on memory and suits on-device use. The [measured board](#measured-board) gives its
+speed and size.
 
 ## Operating envelope of lavasr and novasr
 
