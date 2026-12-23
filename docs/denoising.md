@@ -336,6 +336,10 @@ load_denoise("metadenoiser", model="master64") # same size as dns64, larger trai
 model, not audio processed with it. `voiceisolator` declares "other" upstream, and every
 other denoiser here is MIT or Apache-2.0, so choose this one deliberately.
 
+The graph divides by the standard deviation of all that it reads. For a clip shorter than the window, the adapter
+adds zeros and then a tone at the Nyquist rate that keeps the deviation of the clip. With `dns48`, the output is that
+of upstream except in the last 40 ms.
+
 Demucs bakes its padding arithmetic into the trace, so the graphs take a fixed **10 s
 window** and the adapter slides that window with a crossfaded overlap. It is checked
 against upstream.

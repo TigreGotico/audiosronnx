@@ -85,7 +85,6 @@ def _denoiser(**kw):
 _UPSTREAM = os.path.join(os.path.dirname(__file__), "fixtures", "metadenoiser_upstream.npz")
 
 
-@pytest.mark.xfail(strict=True, reason="metadenoiser pads a short clip with zeros only")
 @pytest.mark.parametrize("clip", ["speech", "silent_ends"])
 def test_a_short_clip_matches_upstream_at_its_true_length(clip):
     """The last 40 ms are left out: the network looks that far ahead, and the graph of

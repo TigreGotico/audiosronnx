@@ -15,7 +15,6 @@ class _Recorder:
         return [feeds["noisy"]]
 
 
-@pytest.mark.xfail(strict=True, reason="metadenoiser pads a short clip with zeros only")
 @pytest.mark.parametrize("seconds", [0.5, 1, 3, 9.9])
 def test_a_short_clip_keeps_its_standard_deviation_in_the_window(seconds):
     """The graph divides by the standard deviation of the window; upstream by that of the clip."""
