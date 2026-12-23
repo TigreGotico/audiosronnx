@@ -41,12 +41,12 @@ def is_url(name: str) -> bool:
 
 
 def download_url(url: str, cache_dir: Optional[str] = None) -> str:
-    """Download an ONNX file from a URL into the cache (skipped if already present)."""
+    """Download an ONNX file from a URL into the cache (skipped if a non-empty copy is there)."""
     digest = hashlib.sha1(url.encode("utf-8")).hexdigest()[:16]
     folder = os.path.join(get_cache_dir(cache_dir), "url", digest)
     os.makedirs(folder, exist_ok=True)
     dest = os.path.join(folder, os.path.basename(url.split("?")[0]) or "model.onnx")
-    if not os.path.isfile(dest):
+    if not os.path.isfile(dest) or os.path.getsize(dest) == 0:
         import shutil
         import tempfile
         import urllib.request
