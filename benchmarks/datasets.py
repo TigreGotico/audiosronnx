@@ -27,7 +27,6 @@ enhance
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Iterator, Optional
 
@@ -35,8 +34,18 @@ import numpy as np
 
 from audiosronnx._kaiser import kaiser_resample
 
-from .clips import SETS, Clip, _extract_audio, _stream
+from .clips import SETS, Clip, ClipSet, _extract_audio
 from .mix import degrade, peak_norm
+
+
+def _stream(clip_set: ClipSet):
+    """The split as a stream, with the audio left undecoded."""
+    from datasets import Audio, load_dataset
+
+    ds = load_dataset(clip_set.dataset, split=clip_set.split, streaming=True, revision=clip_set.revision)
+    for column in clip_set.columns:
+        ds = ds.cast_column(column, Audio(decode=False))
+    return ds
 
 
 @dataclass
