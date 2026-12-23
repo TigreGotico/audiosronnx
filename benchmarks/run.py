@@ -5,25 +5,32 @@ so a run that stops continues where it stopped. ``--engine input`` scores the un
 input, the baseline of the paired differences. The metrics run in a second process, so the
 times and the peak memory are those of the engine.
 
-The committed manifests name the clips. A manifest that is made again can differ,
-because numpy does not promise the same ``Generator`` stream in a later version.
+A manifest names the clips. A manifest that is made again can differ, because numpy does
+not promise the same ``Generator`` stream in a later version.
 
-A first load processes one second of noise: it fills the model cache, and a broken engine
-stops the run there. ``load_s`` is the time of a second load, to the point where the model
-sessions exist. It holds no download, and the operating system file cache is warm.
+A process of its own fills the clip cache and the model cache first, and processes one
+second of noise, so a broken engine stops the run there. ``load_s`` is the time to build the
+engine and to make its model sessions in the engine process. It holds no download and no
+inference, and the operating system file cache is warm.
 """
 from __future__ import annotations
 
-import argparse
-import hashlib
-import json
 import os
+import sys
+
+from .pin import DEFAULT_THREADS, pin
+
+_ALL_CPUS = os.sched_getaffinity(0)
+if __name__ == "__main__":
+    pin(sys.argv[1:])  # before NumPy is imported
+
+import argparse
 import platform
 import resource
 import subprocess
-import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from multiprocessing import get_context
 from pathlib import Path
 from typing import Callable, Optional
@@ -35,7 +42,7 @@ from audiosronnx import load_denoise, load_separate, load_sr
 from audiosronnx.base import ENGINE_REGISTRY
 
 from . import results
-from .clips import CACHE_DIR, MANIFEST_DIR, load_clips, load_manifest, select
+from .clips import CACHE_DIR, MANIFEST_DIR, load_clips, load_manifest, manifest_sha256, select
 from .mix import CONDITIONS, degrade
 from .score import keys, score
 
@@ -46,8 +53,9 @@ _DENOISE = ("noisy", "snr0", "snr5", "snr10", "snr20", "clean")
 #: the conditions of each engine kind; ``input`` runs under all of them
 _CONDITIONS = {"denoise": _DENOISE, "enhance": (*_DENOISE, "restore"),
                "sr": ("sr8k", "sr16k"), "separate": ("sep0db",)}
-# The board compares fixed checkpoints. Without model=, dpdfnet follows the input rate.
-_BOARD_KWARGS = {"dpdfnet": {"model": "dpdfnet2_48khz"}}
+# A row of an engine name scores the engine as load_*() gives it. A fixed checkpoint has a
+# row with its own name.
+VARIANTS = {"dpdfnet-48k": ("dpdfnet", {"model": "dpdfnet2_48khz"})}
 _LOADERS = {"sr": (load_sr, "upscale"), "denoise": (load_denoise, "denoise"),
             "enhance": (load_denoise, "denoise"), "separate": (load_separate, "separate")}
 
@@ -85,17 +93,35 @@ class _SizeProbe:
         return sum(map(os.path.getsize, files)) if files else None
 
 
+@contextmanager
+def _session_seconds(clock: Callable):
+    """The time of each ``onnxruntime.InferenceSession`` that is made inside the block."""
+    import onnxruntime
+
+    make, spent = onnxruntime.InferenceSession, []
+
+    def timed(*args, **kwargs):
+        start = clock()
+        session = make(*args, **kwargs)
+        spent.append(clock() - start)
+        return session
+
+    onnxruntime.InferenceSession = timed
+    try:
+        yield spent
+    finally:
+        onnxruntime.InferenceSession = make
+
+
 def _load(engine: str, condition: str, threads: Optional[int]) -> Callable:
-    """``call(audio, rate) -> (outputs, rate)`` of an engine with its model sessions made."""
+    """``call(audio, rate) -> (outputs, rate)`` of a row name."""
     if engine == "input":
         copies = 2 if condition == "sep0db" else 1
         return lambda audio, sr: ([audio] * copies, sr)
-    kind = ENGINE_REGISTRY[engine].kind
+    alias, kwargs = VARIANTS.get(engine, (engine, {}))
+    kind = ENGINE_REGISTRY[alias].kind
     loader, method = _LOADERS[kind]
-    model = loader(engine, num_threads=threads, **_BOARD_KWARGS.get(engine, {}))
-    if hasattr(model, "_ensure_models"):  # deepfilternet makes its sessions in the constructor
-        model._ensure_models()
-    run_clip = getattr(model, method)
+    run_clip = getattr(loader(alias, num_threads=threads, **kwargs), method)
 
     def call(audio, sr):
         output, rate = run_clip(audio, sr)
@@ -116,7 +142,14 @@ def _versions() -> dict:
 
 
 def _commit() -> str:
-    return subprocess.check_output(["git", "-C", str(BENCH_DIR), "rev-parse", "HEAD"], text=True).strip()
+    """The commit, with ``-dirty`` when the code differs from it."""
+    git = ["git", "-C", str(BENCH_DIR.parent)]
+    head = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+    # results, manifests and docs are what a run writes
+    changed = subprocess.check_output(
+        [*git, "status", "--porcelain", "--", ".", ":(exclude)benchmarks/results",
+         ":(exclude)benchmarks/manifests", ":(exclude)docs"], text=True)
+    return head + ("-dirty" if changed else "")
 
 
 def _cpu_name() -> str:
@@ -134,36 +167,53 @@ def _peak_mb() -> float:
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024  # Linux gives KiB
 
 
+def _noise_rate(condition: str) -> int:
+    return {"sr8k": 8000, "sr16k": 16000}.get(condition, 16000 if CONDITIONS[condition] == "voicebank" else 48000)
+
+
+def _first_load(engine: str, condition: str, threads: int, manifest: dict, positions: list[int],
+                cache_dir: Path) -> None:
+    """Fill the clip cache and the model cache, and stop a broken engine. ``main`` runs it in
+    a process of its own, so that none of it is in the peak memory of the engine."""
+    for _ in load_clips(manifest, positions, cache_dir):
+        pass
+    rate = _noise_rate(condition)
+    noise = (0.1 * np.random.default_rng(0).standard_normal(rate)).astype(np.float32)
+    _load(engine, condition, threads)(noise, rate)
+
+
 def run(engine: str, condition: str, out_dir: Path = OUT_DIR, *, limit: Optional[int] = None,
-        part: tuple[int, int] = (1, 1), threads: int = 4, manifest_dir: Path = MANIFEST_DIR,
-        cache_dir: Path = CACHE_DIR, scorer: Callable = score, clock: Callable = time.perf_counter,
+        part: tuple[int, int] = (1, 1), threads: int = DEFAULT_THREADS, retry_failed: bool = False,
+        manifest_dir: Path = MANIFEST_DIR, cache_dir: Path = CACHE_DIR, scorer: Callable = score,
+        first_load: Callable = _first_load, clock: Callable = time.perf_counter,
         peak_mb: Callable = _peak_mb) -> Path:
     """Score the clips of one part that the result file does not hold yet. Gives the file."""
-    if engine != "input":
-        kind = ENGINE_REGISTRY[engine].kind
-        if condition not in _CONDITIONS[kind]:
-            raise SystemExit(f"{engine} is a {kind} engine; its conditions are {', '.join(_CONDITIONS[kind])}")
+    entry = None if engine == "input" else ENGINE_REGISTRY[VARIANTS.get(engine, (engine, {}))[0]]
+    if entry and condition not in _CONDITIONS[entry.kind]:
+        raise SystemExit(f"{engine} is a {entry.kind} engine; its conditions are {', '.join(_CONDITIONS[entry.kind])}")
     set_name = CONDITIONS[condition]
     manifest = load_manifest(set_name, manifest_dir)
     positions = select(len(manifest["clips"]), limit, part)
     name = engine if part == (1, 1) else f"{engine}.part{part[0]}of{part[1]}"
     path = Path(out_dir) / condition / f"{name}.jsonl"
 
-    rate = {"sr8k": 8000, "sr16k": 16000}.get(condition, 16000 if set_name == "voicebank" else 48000)
-    noise = (0.1 * np.random.default_rng(0).standard_normal(rate)).astype(np.float32)
+    first_load(engine, condition, threads, manifest, sorted({0, *positions}), cache_dir)
+    # the first clip of the manifest makes the sessions, as an engine can choose its graph by the clip
+    audio, sr, _ = degrade(condition, next(load_clips(manifest, [0], cache_dir)), manifest["seed"])
     with _SizeProbe() as probe:
-        _load(engine, condition, threads)(noise, rate)  # fills the model cache; a broken engine stops here
-    start = clock()
-    call = _load(engine, condition, threads)
-    load_s = clock() - start
-    call(noise, rate)  # so that the first clip does not pay for the warm-up
+        start = clock()
+        call = _load(engine, condition, threads)
+        built = clock() - start
+        with _session_seconds(clock) as sessions:
+            call(audio, sr)
+    load_s = built + sum(sessions)
 
     header = {"engine": engine, "condition": condition, "set": set_name, "dataset": manifest["dataset"],
               "revision": manifest["revision"], "seed": manifest["seed"], "threads": threads,
-              "manifest_sha256": hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest(),
-              "license": ENGINE_REGISTRY[engine].license if engine != "input" else None,
+              "clips": len(manifest["clips"]), "manifest_sha256": manifest_sha256(manifest),
+              "license": entry.license if entry else None,
               "model_bytes": probe.total_bytes(), "versions": _versions(), "commit": _commit()}
-    done = results.resume(path, header)
+    done = results.resume(path, header, retry_failed)
     todo = [p for p in positions if manifest["clips"][p]["id"] not in done]
     cpu = _cpu_name()
 
@@ -177,14 +227,21 @@ def run(engine: str, condition: str, out_dir: Path = OUT_DIR, *, limit: Optional
             proc_s = None
             scores = dict.fromkeys(keys(condition))
             errors = dict.fromkeys(scores, f"engine: {type(exc).__name__}: {exc}"[:200])
+            delay_ms = None
         else:
-            scores, errors = scorer(condition, outputs, out_sr, refs, clip.sr, audio, sr)
+            scores, errors, delay_ms = scorer(condition, outputs, out_sr, refs, clip.sr, audio, sr)
         results.append(path, {"n": clip.position, "id": clip.id, "cpu": cpu,
                               "audio_s": round(len(audio) / sr, 3), "proc_s": proc_s,
                               "load_s": round(load_s, 3), "peak_mb": round(peak_mb(), 1),
-                              "scores": scores, "errors": errors})
+                              "delay_ms": delay_ms, "scores": scores, "errors": errors})
         print(f"{engine} {condition}: {clip.position + 1} {clip.id}", file=sys.stderr)
     return path
+
+
+def _apart(function: Callable, *args):
+    """Call ``function`` in a new process that ends with the call."""
+    with ProcessPoolExecutor(1, mp_context=get_context("spawn")) as pool:
+        return pool.submit(function, *args).result()
 
 
 def _part(text: str) -> tuple[int, int]:
@@ -194,21 +251,23 @@ def _part(text: str) -> tuple[int, int]:
 
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--engine", required=True, choices=["input", *sorted(ENGINE_REGISTRY)])
+    ap.add_argument("--engine", required=True, choices=["input", *sorted([*ENGINE_REGISTRY, *VARIANTS])])
     ap.add_argument("--condition", required=True, choices=list(CONDITIONS))
     ap.add_argument("--limit", type=int, help="score a prefix of the manifest")
     ap.add_argument("--part", type=_part, default=(1, 1), help="i/n: every n-th clip from the i-th")
-    ap.add_argument("--threads", type=int, default=4, help="engine threads and CPU cores")
+    ap.add_argument("--threads", type=int, default=DEFAULT_THREADS, help="engine threads and CPU cores")
+    ap.add_argument("--retry-failed", action="store_true", help="score the clips with an error again")
     ap.add_argument("--out", type=Path, default=OUT_DIR)
     ap.add_argument("--manifests", type=Path, default=MANIFEST_DIR)
     ap.add_argument("--cache", type=Path, default=CACHE_DIR)
     args = ap.parse_args(argv)
 
-    with ProcessPoolExecutor(1, mp_context=get_context("spawn")) as pool:
-        pool.submit(int).result()  # start the metrics process before this one is pinned
-        os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[: args.threads])
+    # the metrics are not part of the speed measurement, so their process has every core
+    with ProcessPoolExecutor(1, mp_context=get_context("spawn"), initializer=os.sched_setaffinity,
+                             initargs=(0, _ALL_CPUS)) as pool:
         path = run(args.engine, args.condition, args.out, limit=args.limit, part=args.part,
-                   threads=args.threads, manifest_dir=args.manifests, cache_dir=args.cache,
+                   threads=args.threads, retry_failed=args.retry_failed, manifest_dir=args.manifests,
+                   cache_dir=args.cache, first_load=lambda *a: _apart(_first_load, *a),
                    scorer=lambda *a: pool.submit(score, *a).result())
     print(path)
     return 0

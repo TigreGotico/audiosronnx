@@ -33,6 +33,10 @@ CONDITIONS = {
 }
 
 
+#: direct-to-reverberant ratio of the synthetic rooms, in dB
+DRR_DB = (0.0, 10.0)
+
+
 def colored_noise(rng: np.random.Generator, n: int, exponent: float = 1.0) -> np.ndarray:
     """1/f**exponent noise with unit variance."""
     spec = np.fft.rfft(rng.standard_normal(n).astype(np.float32))
@@ -51,12 +55,15 @@ def mix_at_snr(clean: np.ndarray, noise: np.ndarray, snr_db: float) -> np.ndarra
 
 
 def synthetic_reverb(rng: np.random.Generator, x: np.ndarray, sr: int, rt60: float = 0.4) -> np.ndarray:
-    """Convolve with a seeded exponential-decay noise burst, a synthetic room."""
-    length = max(1, int(rt60 * sr))
+    """Convolve with a synthetic room: a direct path of gain 1 and a decaying noise tail.
+    The direct-to-reverberant energy ratio comes from ``rng``, within ``DRR_DB``."""
+    length = int(rt60 * sr)
     t = np.arange(length, dtype=np.float32) / sr
     ir = rng.standard_normal(length).astype(np.float32) * np.exp(-6.9 * t / rt60)
-    ir[0] += 1.0  # keep the direct path dominant
-    ir /= np.abs(ir).sum() + 1e-9
+    ir[0] = 0.0
+    drr = rng.uniform(*DRR_DB)
+    ir *= math.sqrt(10.0 ** (-drr / 10.0) / float((ir ** 2).sum()))
+    ir[0] = 1.0
     return np.convolve(x, ir)[: x.shape[0]].astype(np.float32)
 
 
