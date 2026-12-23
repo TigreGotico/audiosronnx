@@ -79,7 +79,8 @@ sr = load_sr("lavasr", denoise=True, cutoff_hz=6000)
 - `denoise` (bool): run the UL-UNAS denoiser before extension.
   The denoiser needs audio before the speech that it keeps. On a clip shorter than 1 s it
   can remove most of the speech. Give it 1 s or more, or set `denoise=False` for a short
-  clip.
+  clip. It also needs content above 4 kHz: see
+  [Denoise on audio with an empty upper band](#denoise-on-audio-with-an-empty-upper-band).
 - `cutoff_hz` (int): crossover for the spectral merge. By default the engine measures it on
   each clip. See [Operating envelope](#operating-envelope-of-lavasr-and-novasr).
 
@@ -131,7 +132,7 @@ add only the high band to your signal.
 example is 8 kHz speech that a steep resampler upsampled to 16 kHz or 48 kHz before the call.
 The denoiser reads the logarithm of each frequency bin. Upstream LavaSR does the same.
 
-On three clips, the output was 46 dB to 65 dB below the input for such audio, and at most
+On three clips, the output was about 50 dB to 60 dB below the input for such audio, and at most
 0.4 dB below it for the same speech at 8 kHz.
 
 Give the clip at its own sample rate. If the file was upsampled before, resample it back to
