@@ -77,10 +77,13 @@ sr = load_sr("lavasr", denoise=True, cutoff_hz=6000)
 ```
 
 - `denoise` (bool): run the UL-UNAS denoiser before extension. The denoiser runs once over
-  the whole clip, as upstream does.
-  The denoiser needs audio before the speech that it keeps. On a clip shorter than 1 s it
-  can remove most of the speech. Give it 1 s or more, or set `denoise=False` for a short
-  clip.
+  the whole clip, as upstream does. It needs the model revision that the package pins, or a
+  later one: an older `revision` fails.
+  The denoiser needs audio before the speech that it keeps. On a clip shorter than 1.5 s it
+  can remove most of the speech. Of 27 cuts of speech at each length, 2 to 4 at
+  0.5 s or less and 1 at 1 s were more than 3 dB from the same span of the denoised long
+  clip, and none at 1.5 s. Give it 1.5 s
+  or more, or set `denoise=False` for a short clip.
 - `cutoff_hz` (int): crossover for the spectral merge. By default the engine measures it on
   each clip. See [Operating envelope](#operating-envelope-of-lavasr-and-novasr).
 

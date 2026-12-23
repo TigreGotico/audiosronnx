@@ -31,7 +31,7 @@ import numpy as np
 
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx.base import Denoiser, EngineEntry, register_engine
-from audiosronnx.resolver import resolve
+from audiosronnx.session import ModelFiles
 
 _HF_REPO = "OpenVoiceOS-Model-Exports/deepfilternet"
 _HF_REVISION: Optional[str] = "9e9bbc9ca4a09fe53440e223abf06f879d91f876"
@@ -72,6 +72,7 @@ class DeepFilterNetAdapter(Denoiser):
         providers: Optional[List[str]] = None,
         cache_dir: Optional[str] = None,
         revision: Optional[str] = None,
+        num_threads: Optional[int] = None,
         mask_only: bool = False,
         enc_path: Optional[str] = None,
         erb_dec_path: Optional[str] = None,
@@ -86,19 +87,13 @@ class DeepFilterNetAdapter(Denoiser):
                 "the deepfilternet engine needs the DeepFilterLib wheel (libdf) for its "
                 "STFT/ERB frontend: pip install 'audiosronnx[deepfilternet]'"
             ) from e
-        import onnxruntime
-
         self._mask_only = bool(mask_only)
-        rev = revision or _HF_REVISION
-        providers = providers or ["CPUExecutionProvider"]
-
-        def _sess(explicit, name):
-            path = explicit or resolve(name, hf_repo=_HF_REPO, revision=rev, cache_dir=cache_dir)
-            return onnxruntime.InferenceSession(path, providers=providers)
-
-        self._enc = _sess(enc_path, _ENC)
-        self._erb_dec = _sess(erb_dec_path, _ERB_DEC)
-        self._df_dec = _sess(df_dec_path, _DF_DEC)
+        # no thread count of its own: ONNX Runtime picks one
+        files = ModelFiles(_HF_REPO, revision or _HF_REVISION, providers, cache_dir,
+                           num_threads, default_threads=0)
+        self._enc = files.session(_ENC, enc_path)
+        self._erb_dec = files.session(_ERB_DEC, erb_dec_path)
+        self._df_dec = files.session(_DF_DEC, df_dec_path)
 
         self._df = DF(sr=_SR, fft_size=_FFT, hop_size=_HOP, nb_bands=_NB_ERB,
                       min_nb_erb_freqs=_MIN_NB_ERB_FREQS)

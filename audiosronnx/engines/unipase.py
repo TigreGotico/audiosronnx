@@ -45,14 +45,13 @@ Reference
 """
 from __future__ import annotations
 
-import os
 from typing import List, Optional
 
 import numpy as np
 
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx.base import Denoiser, EngineEntry, register_engine
-from audiosronnx.resolver import resolve
+from audiosronnx.session import ModelFiles
 
 _HF_REPO = "OpenVoiceOS-Model-Exports/unipase"
 _HF_REVISION: Optional[str] = "d8b02fd63974552bd99a8db8fd95ea146155a5c8"
@@ -137,6 +136,7 @@ class UniPASEAdapter(Denoiser):
         providers: Optional[List[str]] = None,
         cache_dir: Optional[str] = None,
         revision: Optional[str] = None,
+        num_threads: Optional[int] = None,
         precision: str = _DEFAULT_PRECISION,
         encoder_adapter_path: Optional[str] = None,
         vocoder_path: Optional[str] = None,
@@ -146,9 +146,9 @@ class UniPASEAdapter(Denoiser):
         if precision not in _FILES:
             raise ValueError(
                 f"precision must be one of {sorted(_FILES)}, got {precision!r}")
-        self._providers = providers
-        self._cache_dir = cache_dir
-        self._revision = revision if revision is not None else _HF_REVISION
+        self._files = ModelFiles(
+            _HF_REPO, revision if revision is not None else _HF_REVISION,
+            providers, cache_dir, num_threads)
         self._precision = precision
         self._encoder_adapter_path = encoder_adapter_path
         self._vocoder_path = vocoder_path
@@ -156,22 +156,12 @@ class UniPASEAdapter(Denoiser):
         self._voc = None
 
     def _ensure_models(self) -> None:
-        if self._enc is not None:
-            return
-        import onnxruntime as ort
-
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = os.cpu_count() or 4
-        providers = self._providers or ["CPUExecutionProvider"]
-        files = _FILES[self._precision]
-
-        def _sess(explicit, name):
-            path = explicit or resolve(
-                name, hf_repo=_HF_REPO, revision=self._revision, cache_dir=self._cache_dir)
-            return ort.InferenceSession(path, sess_options=opts, providers=providers)
-
-        self._enc = _sess(self._encoder_adapter_path, files["enc"])
-        self._voc = _sess(self._vocoder_path, files["voc"])
+        with self._files.lock:
+            if self._enc is None:
+                files = _FILES[self._precision]
+                self._enc, self._voc = (
+                    self._files.session(files["enc"], self._encoder_adapter_path),
+                    self._files.session(files["voc"], self._vocoder_path))
 
     def _enhance_window(self, wave: np.ndarray) -> np.ndarray:
         """Run one fixed 8 s window (padded if short) and return ``wave.size`` samples."""

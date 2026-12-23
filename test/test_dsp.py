@@ -261,3 +261,18 @@ def test_each_pair_of_common_rates_is_one_kernel_block(monkeypatch):
     monkeypatch.setattr(_kaiser, "_BLOCK", 1 << 30)
     for (a, b, kw), y in zip(cases, default):
         assert np.array_equal(kaiser_resample(x, a, b, **kw), y), (a, b, kw)
+
+
+def test_lavasr_denoiser_session_runs_without_the_memory_arena(monkeypatch):
+    """The denoiser runs a whole clip: with the arena, 10 minutes take gigabytes more."""
+    import onnxruntime as ort
+
+    from audiosronnx import resolver
+    from audiosronnx.engines.lavasr import LavaSRAdapter
+
+    seen = {}
+    monkeypatch.setattr(resolver, "resolve", lambda name, **_: name)
+    monkeypatch.setattr(ort, "InferenceSession",
+                        lambda path, sess_options, **_: seen.update({path: sess_options.enable_cpu_mem_arena}))
+    LavaSRAdapter(denoise=True)._ensure_models()
+    assert seen == {"denoiser_core.onnx": False, "backbone.onnx": True, "spec_head.onnx": True}

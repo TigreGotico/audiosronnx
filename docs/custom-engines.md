@@ -18,21 +18,27 @@ base class handles path/bytes/array dispatch, file and directory helpers.
 ```python
 import numpy as np
 from audiosronnx import EngineEntry, SRModel, register_engine
+from audiosronnx.session import ModelFiles
+
+_HF_REPO = "me/mysr"
+_HF_REVISION = "0123456789abcdef0123456789abcdef01234567"   # the commit of the model repo
 
 
 class MySR(SRModel):
     input_sample_rate = 16000     # 0 means "accepts any rate"
     output_sample_rate = 48000
 
-    def __init__(self, *, providers=None, cache_dir=None, revision=None, **cfg):
+    def __init__(self, *, providers=None, cache_dir=None, revision=None,
+                 num_threads=None, **cfg):
         super().__init__(**cfg)
+        self._files = ModelFiles(
+            _HF_REPO, revision or _HF_REVISION, providers, cache_dir, num_threads)
         self._sess = None
 
     def _ensure_models(self):
-        if self._sess is None:
-            import onnxruntime as ort
-            self._sess = ort.InferenceSession(
-                "my_model.onnx", providers=providers or ["CPUExecutionProvider"])
+        with self._files.lock:
+            if self._sess is None:
+                self._sess = self._files.session("my_model.onnx")
 
     def _upscale_array(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:
         self._ensure_models()
@@ -81,8 +87,10 @@ These are what the shipped engines do, and what makes them predictable:
   say what you return.
 - **Load lazily.** Build the session on first use, not in `__init__`, so listing engines
   stays cheap.
-- **Resolve weights through `audiosronnx.resolver.resolve`**, pinned by revision, so
-  downloads are cached and reproducible.
+- **Get files and sessions from `audiosronnx.session.ModelFiles`.** It pins the revision,
+  applies the providers and the thread count, and has the lock for the first load.
+- **Accept `num_threads`** when a caller must set the thread count: name it in `__init__`
+  and give it to `ModelFiles`.
 - **Survive degenerate input.** Empty, single-sample and silent input must
   return finite output of the contracted length rather than raising. The base class
   refuses NaN and infinite samples before the engine gets them.

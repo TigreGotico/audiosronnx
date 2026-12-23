@@ -60,7 +60,7 @@ def test_metadenoiser_keeps_the_network_error(monkeypatch):
     def offline(*args, **kwargs):
         raise LocalEntryNotFoundError("offline")
 
-    monkeypatch.setattr(metadenoiser, "resolve", offline)
+    monkeypatch.setattr("audiosronnx.resolver.resolve", offline)
     with pytest.raises(LocalEntryNotFoundError):
         metadenoiser.MetaDenoiserAdapter()._ensure_models()
 
