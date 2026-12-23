@@ -67,7 +67,7 @@ def main() -> None:
         sess = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
         rng = np.random.default_rng(0)
         for trial, n in enumerate((a.window, a.window, 50_000, 120_000)):
-            # full windows, then short chunks zero-padded as the adapter's last window is
+            # full windows, then noise followed by zeros up to the window
             x = np.zeros((1, 1, a.window), dtype=np.float32)
             x[..., :n] = rng.standard_normal(n)
             with torch.no_grad():

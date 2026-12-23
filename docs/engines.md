@@ -81,6 +81,8 @@ sr = load_sr("lavasr", denoise=True, cutoff_hz=6000)
   later one: an older `revision` fails.
   On a short clip it can remove most of the speech: one cut of 1.5 s lost 13 dB. Give it 2 s
   or more, with some audio before the speech, or set `denoise=False`.
+  It can also mute speech that was upsampled before the call: see
+  [Denoise on audio with an empty upper band](#denoise-on-audio-with-an-empty-upper-band).
 - `cutoff_hz` (int): crossover for the spectral merge. By default the engine measures it on
   each clip. See [Operating envelope](#operating-envelope-of-lavasr-and-novasr).
 
@@ -128,6 +130,18 @@ The crossfade at the cutoff is 1024 FFT bins of the whole clip. That is about 34
 [model card](https://huggingface.co/YatharthS/NovaSR) states. The model makes the whole
 output waveform. The adapter does not merge the input band back, and it has no option to
 add only the high band to your signal.
+
+### Denoise on audio with an empty upper band
+
+`lavasr` with `denoise=True` can make speech almost silent when nothing is above 4 kHz. An
+example is 8 kHz speech that a steep resampler upsampled to 16 kHz or 48 kHz before the call.
+The denoiser reads the logarithm of each frequency bin. Upstream LavaSR does the same.
+
+On three clips, the output was about 50 dB to 60 dB below the input for such audio, and at most
+0.4 dB below it for the same speech at 8 kHz.
+
+Give the clip at its own sample rate. If the file was upsampled before, resample it back to
+8 kHz before the call, or set `denoise=False`.
 
 ### Output level and peaks
 
@@ -207,7 +221,8 @@ sr = load_sr("callenhancer", chunk_seconds=60)   # window very long calls
 - `chunk_seconds`: `0` (default) runs one length-invariant pass. A positive value windows
   the audio with a 2 s crossfaded overlap, trading a little seam overhead for much lower
   peak memory on long calls, since attention is O(T²). The smallest positive value is
-  `4`. A smaller, negative or non-finite value raises `ValueError`. The compute is about
+  `4`. A smaller, negative or non-finite value raises `ValueError`. The value is rounded to a
+  whole feature frame of 20 ms. The compute is about
   `chunk_seconds / (chunk_seconds - 2)` times that of one pass. That is 2 times at `4` and
   1.03 times at `60`.
 

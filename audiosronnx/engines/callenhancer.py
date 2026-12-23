@@ -19,8 +19,8 @@ default runs as a **single straight pass** — w2v-BERT uses rotary/relative pos
 embeddings and the DAC decoder is convolutional, so a full pass is length-invariant and
 cleaner than windowing. For very long audio (self-attention is O(T^2)) a ``chunk_seconds``
 window with a 2 s overlap and a linear crossfade is available as a memory fallback. Each
-segment is edge-padded by 40 samples before the mel front-end, and the output is
-peak-normalised to 0.97.
+segment is padded to a whole feature frame (320 samples) and edge-padded by 40 samples
+before the mel front-end, and the output is peak-normalised to 0.97.
 
 The feature extractor is shipped int8-quantized for CPU; the decoder stays fp32.
 
@@ -56,6 +56,7 @@ _IN_SR = 16000
 _OUT_SR = 48000
 _RATIO = _OUT_SR // _IN_SR    # 3 — decoder upsamples 16 kHz input frames to 48 kHz
 _EDGE_PAD = 40                # per-segment edge pad fed to the mel front-end (upstream)
+_FRAME = 320                  # input samples per feature frame: two mel hops
 #: minimum segment length (samples) fed to the front-end. The SeamlessM4T fbank frame is
 #: 400 samples, and below ~3 mel frames the per-bin CMVN (ddof=1 over time) divides by a
 #: near-zero variance and emits NaNs, so a very short clip is zero-padded up to this floor
@@ -83,7 +84,8 @@ class CallEnhancerAdapter(SRModel):
         length-invariant. A positive value windows the audio into ``chunk_seconds``-long
         segments with a 2 s crossfaded overlap, trading a little seam overhead for a much
         lower peak memory footprint on very long calls (w2v-BERT attention is O(T^2)).
-        A positive value must be at least 4. Negative and non-finite values are refused.
+        A positive value must be at least 4, and is rounded to a whole feature frame
+        (20 ms). Negative and non-finite values are refused.
     precision:
         Feature-extractor weight precision: ``"fp32"`` (default, full fidelity, ~2.3 GB)
         or ``"int8"`` (~580 MB, ~4x smaller but audibly lossy on this model).
@@ -120,7 +122,7 @@ class CallEnhancerAdapter(SRModel):
         self._fe_path = fe_path
         self._decoder_path = decoder_path
         self._precision = precision
-        self._chunk = int(round(float(chunk_seconds) * _IN_SR))
+        self._chunk = int(round(float(chunk_seconds) * _IN_SR / _FRAME)) * _FRAME
         self._fe = None
         self._dec = None
 
@@ -136,6 +138,9 @@ class CallEnhancerAdapter(SRModel):
 
     def _restore_segment(self, seg: np.ndarray) -> np.ndarray:
         """Run one 16 kHz segment through FE + decoder -> 48 kHz float32 waveform."""
+        length = seg.size
+        # the front-end drops a partial frame at the end
+        seg = np.pad(seg, (0, -length % _FRAME))
         seg = np.pad(seg, (_EDGE_PAD, _EDGE_PAD))
         if seg.size < _MIN_SEG:  # too few mel frames -> unstable CMVN; pad up to a safe floor
             seg = np.pad(seg, (0, _MIN_SEG - seg.size))
@@ -143,7 +148,7 @@ class CallEnhancerAdapter(SRModel):
         hidden = self._fe.run(None, {"input_features": feats.astype(np.float32)})[0]
         wav = self._dec.run(
             None, {"features": np.ascontiguousarray(hidden.transpose(0, 2, 1))})[0]
-        return wav.reshape(-1)
+        return wav.reshape(-1)[:length * _RATIO]
 
     def _bounds(self, n: int) -> List[Tuple[int, int]]:
         """Segment boundaries over ``n`` input samples (single pass unless chunking)."""

@@ -23,6 +23,9 @@ bakes in: a dynamic-length export is correct only at the length it was traced at
 published graphs therefore take a **fixed 10 s window**, and this adapter slides that window
 with a crossfaded overlap, the same approach ``dpdfnet`` uses for long audio.
 
+The graph divides by the standard deviation of all that it reads. Upstream reads a clip at
+its true length, so the padding of a short clip has to keep the deviation of the clip.
+
 ONNX artifact: ``OpenVoiceOS-Model-Exports/metadenoiser`` (CC-BY-NC-4.0).
 
 Reference
@@ -52,6 +55,26 @@ _DEFAULT_MODEL = "dns64"
 _SR = 16000
 _WINDOW = 160000              # 10 s — the length the graphs were traced at
 _OVERLAP = 16000              # 1 s crossfade between windows
+_GUARD = 1024                 # zeros after a short clip: the network looks under 700 samples ahead
+
+
+def _pad_to_window(clip: np.ndarray) -> np.ndarray:
+    """Extend ``clip`` to ``_WINDOW`` samples and keep its standard deviation.
+
+    After ``_GUARD`` zeros comes a tone at the Nyquist rate, of the amplitude that gives
+    the window the deviation of the clip. The network is causal, so the tone changes the
+    output of the clip through that deviation only. A clip whose DC offset is large against
+    its deviation gets no tone, because the zeros alone already give more than that deviation.
+    """
+    padded = np.zeros(_WINDOW, dtype=np.float32)
+    padded[:clip.size] = clip
+    tail = (_WINDOW - clip.size - _GUARD) // 2 * 2
+    if clip.size > 1 and tail > 0:
+        mean = clip.mean(dtype=np.float64)
+        missing = clip.var(ddof=1, dtype=np.float64) - mean ** 2 * clip.size / _WINDOW
+        amplitude = np.sqrt(max(missing, 0.0) * (_WINDOW - clip.size) / tail)
+        padded[-tail:] = np.tile([amplitude, -amplitude], tail // 2)
+    return padded
 
 
 class MetaDenoiserAdapter(Denoiser):
@@ -105,10 +128,8 @@ class MetaDenoiserAdapter(Denoiser):
                         f"{self._files.revision}; pass onnx_path=... or a newer revision=...") from exc
 
     def _run_window(self, chunk: np.ndarray) -> np.ndarray:
-        """Enhance exactly one ``_WINDOW``-long chunk, zero-padding a short tail."""
-        padded = chunk
-        if padded.size < _WINDOW:
-            padded = np.pad(padded, (0, _WINDOW - padded.size))
+        """Enhance one chunk of at most ``_WINDOW`` samples."""
+        padded = chunk if chunk.size == _WINDOW else _pad_to_window(chunk)
         out = self._sess.run(
             None, {"noisy": np.ascontiguousarray(padded[None, None], dtype=np.float32)})[0]
         return out.reshape(-1)[:chunk.size] if chunk.size < _WINDOW else out.reshape(-1)
