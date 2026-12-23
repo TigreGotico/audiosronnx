@@ -20,3 +20,6 @@ venv/
 benchmarks/results/*
 !benchmarks/results/published/
 !benchmarks/results/published/**
+
+# clip audio that the benchmark streamed
+benchmarks/cache/
