@@ -32,6 +32,7 @@ Reference
 """
 from __future__ import annotations
 
+import math
 import os
 from typing import List, Optional, Tuple
 
@@ -83,7 +84,7 @@ class CallEnhancerAdapter(SRModel):
         length-invariant. A positive value windows the audio into ``chunk_seconds``-long
         segments with a 2 s crossfaded overlap, trading a little seam overhead for a much
         lower peak memory footprint on very long calls (w2v-BERT attention is O(T^2)).
-        A positive value must be at least 4.
+        A positive value must be at least 4. Negative and non-finite values are refused.
     precision:
         Feature-extractor weight precision: ``"fp32"`` (default, full fidelity, ~2.3 GB)
         or ``"int8"`` (~580 MB, ~4x smaller but audibly lossy on this model).
@@ -109,16 +110,17 @@ class CallEnhancerAdapter(SRModel):
         if precision not in _FE_FILES:
             raise ValueError(
                 f"precision must be one of {sorted(_FE_FILES)}, got {precision!r}")
-        if 0 < chunk_seconds < _MIN_CHUNK_SECONDS:
+        if chunk_seconds != 0 and not _MIN_CHUNK_SECONDS <= chunk_seconds < math.inf:
             raise ValueError(
-                f"chunk_seconds must be 0 or at least {_MIN_CHUNK_SECONDS}, got {chunk_seconds!r}")
+                f"chunk_seconds must be 0 or at least {_MIN_CHUNK_SECONDS} and finite, "
+                f"got {chunk_seconds!r}")
         self._providers = providers
         self._cache_dir = cache_dir
         self._revision = revision if revision is not None else _HF_REVISION
         self._fe_path = fe_path
         self._decoder_path = decoder_path
         self._precision = precision
-        self._chunk = max(0, int(round(float(chunk_seconds) * _IN_SR)))
+        self._chunk = int(round(float(chunk_seconds) * _IN_SR))
         self._fe = None
         self._dec = None
 
@@ -165,8 +167,8 @@ class CallEnhancerAdapter(SRModel):
         if self._chunk <= 0 or n <= self._chunk:
             return [(0, n)]
         hop = self._chunk - _OVERLAP
-        bounds = [(s, min(s + self._chunk, n)) for s in range(0, n, hop)]
-        return [b for b in bounds if b[1] > b[0]]
+        # a window that starts in the last overlap would lie inside the one before it
+        return [(s, min(s + self._chunk, n)) for s in range(0, n - _OVERLAP, hop)]
 
     def _upscale_array(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:
         self._ensure_models()
@@ -192,11 +194,11 @@ class CallEnhancerAdapter(SRModel):
             o0 = s * _RATIO
             length = min(y.size, out.size - o0)
             ramp = np.ones(length, dtype=np.float32)
-            if len(bounds) > 1:                       # taper edges for a clickless crossfade
-                r = min(_OVERLAP * _RATIO, length // 2)
-                if r > 0:
-                    ramp[:r] = np.linspace(0.0, 1.0, r, dtype=np.float32)
-                    ramp[-r:] = np.linspace(1.0, 0.0, r, dtype=np.float32)
+            r = min(_OVERLAP * _RATIO, length // 2)   # crossfade where windows meet
+            if s > 0:
+                ramp[:r] = np.linspace(0.0, 1.0, r, dtype=np.float32)
+            if e < n:
+                ramp[length - r:] = np.linspace(1.0, 0.0, r, dtype=np.float32)
             out[o0:o0 + length] += y[:length] * ramp
             wsum[o0:o0 + length] += ramp
         valid = wsum > 1e-6

@@ -114,7 +114,9 @@ class GTCRNAdapter(Denoiser):
             return np.zeros(0, dtype=np.float32)
 
         window = _sqrt_hann(_N_FFT)
-        spec = stft(x, n_fft=_N_FFT, hop_size=_HOP, win_size=_N_FFT,
+        # At a hop of half the window, a sample after the last whole hop has one frame
+        # only, and the division by the window edge blows up its error.
+        spec = stft(np.pad(x, (0, -n_out % _HOP)), n_fft=_N_FFT, hop_size=_HOP, win_size=_N_FFT,
                     center=True, window=window)            # [F, T] complex
         noisy = np.stack([spec.real, spec.imag], axis=-1).astype(np.float32)  # [F,T,2]
 

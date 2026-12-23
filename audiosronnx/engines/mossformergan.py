@@ -39,6 +39,7 @@ import numpy as np
 
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx._stft import hamming_window, istft, stft
+from audiosronnx._windows import crossfade_windows
 from audiosronnx.base import Denoiser, EngineEntry, register_engine
 from audiosronnx.resolver import resolve
 
@@ -137,23 +138,13 @@ class MossFormerGANAdapter(Denoiser):
         blocks = np.stack([comp.real, comp.imag]).transpose(0, 2, 1)   # [2, T, F]
 
         total = blocks.shape[1]
-        stride = _FRAMES - _OVERLAP_FRAMES
         acc = np.zeros_like(blocks)
         weight = np.zeros((1, total, 1), dtype=np.float64)
-        ramp = np.linspace(0.0, 1.0, _OVERLAP_FRAMES, dtype=np.float64)
-        start = 0
-        while start < total:
+        for start, envelope in crossfade_windows(total, _FRAMES, _OVERLAP_FRAMES):
             block = blocks[:, start:start + _FRAMES]
-            enhanced = self._run_window(block)
-            envelope = np.ones((1, block.shape[1], 1), dtype=np.float64)
-            if start > 0:
-                span = min(_OVERLAP_FRAMES, block.shape[1])
-                envelope[0, :span, 0] = ramp[:span]
-            if start + _FRAMES < total:
-                envelope[0, -_OVERLAP_FRAMES:, 0] = ramp[::-1]
-            acc[:, start:start + block.shape[1]] += enhanced * envelope
+            envelope = envelope[None, :block.shape[1], None]
+            acc[:, start:start + block.shape[1]] += self._run_window(block) * envelope
             weight[:, start:start + block.shape[1]] += envelope
-            start += stride
 
         acc /= np.where(weight > 1e-8, weight, 1.0)
         est = acc[0].T + 1j * acc[1].T                                  # [F, T]

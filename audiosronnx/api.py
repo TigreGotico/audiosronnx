@@ -5,6 +5,7 @@ from typing import List, Optional
 
 from .base import (
     Denoiser,
+    EngineEntry,
     Separator,
     SRModel,
     available_models,
@@ -25,6 +26,18 @@ DEFAULT_ENGINE = "lavasr"
 # install; deepfilternet would raise ImportError without the `deepfilternet` extra.
 DEFAULT_DENOISER = "dpdfnet"
 DEFAULT_SEPARATOR = "mossformer2ss"
+
+_LOADERS = {"sr": "load_sr", "denoise": "load_denoise", "enhance": "load_denoise",
+            "separate": "load_separate"}
+
+
+def _entry_for(loader: str, engine: str) -> EngineEntry:
+    """Registry entry of ``engine``; ``ValueError`` when another loader loads it."""
+    entry = get_engine(engine)
+    right = _LOADERS[entry.kind]
+    if right != loader:
+        raise ValueError(f"{engine!r} is a {entry.kind!r} engine; use {right}() for it.")
+    return entry
 
 
 def load_sr(
@@ -53,11 +66,7 @@ def load_sr(
         >>> sr = load_sr("lavasr")
         >>> out, rate = sr.upscale("telephone_8k.wav")   # -> (float32 array, 48000)
     """
-    entry = get_engine(engine)
-    if entry.kind != "sr":
-        raise ValueError(
-            f"{engine!r} is a {entry.kind!r} engine; use load_denoise() for it."
-        )
+    entry = _entry_for("load_sr", engine)
     return entry.adapter_class(
         providers=providers, cache_dir=cache_dir, revision=revision, **engine_kwargs
     )
@@ -98,11 +107,7 @@ def load_denoise(
         >>> dn = load_denoise("dpdfnet")
         >>> clean, rate = dn.denoise("noisy.wav")
     """
-    entry = get_engine(engine)
-    if entry.kind not in ("denoise", "enhance"):
-        raise ValueError(
-            f"{engine!r} is a {entry.kind!r} engine; use load_sr() for it."
-        )
+    entry = _entry_for("load_denoise", engine)
     return entry.adapter_class(
         providers=providers, cache_dir=cache_dir, revision=revision, **engine_kwargs
     )
@@ -129,11 +134,7 @@ def load_separate(
         >>> from audiosronnx import load_separate
         >>> sources, rate = load_separate("mossformer2ss").separate("two_talkers.wav")
     """
-    entry = get_engine(engine)
-    if entry.kind != "separate":
-        raise ValueError(
-            f"{engine!r} is a {entry.kind!r} engine; use load_sr() or load_denoise() for it."
-        )
+    entry = _entry_for("load_separate", engine)
     return entry.adapter_class(
         providers=providers, cache_dir=cache_dir, revision=revision, **engine_kwargs
     )

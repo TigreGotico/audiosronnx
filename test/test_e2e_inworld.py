@@ -13,7 +13,8 @@ import pytest
 from huggingface_hub.errors import LocalEntryNotFoundError
 
 import audiosronnx.resolver
-from audiosronnx.engines.inworld import _HOP, _N_FFT, _SR, _WINDOW, InworldAdapter, _windows
+from audiosronnx._windows import crossfade_windows
+from audiosronnx.engines.inworld import _HOP, _N_FFT, _SR, _WINDOW, _OVERLAP, InworldAdapter
 
 _FIXTURES = ("https://raw.githubusercontent.com/inworld-ai/voice-isolator/"
              "81e8779bb541a3028679caeaa9008ae086d0cc87/tests/fixtures/")
@@ -99,7 +100,7 @@ def test_one_window_up_to_eight_seconds():
 
 
 def test_last_window_is_full_and_fades_in_where_the_previous_one_fades_out():
-    (s0, w0), (s1, w1) = _windows(11 * _SR)
+    (s0, w0), (s1, w1) = crossfade_windows(11 * _SR, _WINDOW, _OVERLAP)
     assert (s0, s1) == (0, 3 * _SR)
     assert w0[6 * _SR - 1] == 1.0 and w0[-1] == 0.0
     # half way through the 2 s crossfade
@@ -111,13 +112,14 @@ def test_last_window_is_full_and_fades_in_where_the_previous_one_fades_out():
 
 
 def test_windows_advance_by_six_seconds():
-    assert [start / _SR for start, _ in _windows(21 * _SR)] == [0, 6, 12, 13]
+    windows = crossfade_windows(21 * _SR, _WINDOW, _OVERLAP)
+    assert [start / _SR for start, _ in windows] == [0, 6, 12, 13]
 
 
 @pytest.mark.parametrize("n", [_WINDOW + 1, 11 * _SR, 14 * _SR, 14 * _SR + 1, 27 * _SR + 77])
 def test_crossfades_sum_to_one(n):
     total = np.zeros(n)
-    for start, weight in _windows(n):
+    for start, weight in crossfade_windows(n, _WINDOW, _OVERLAP):
         assert weight.size == _WINDOW
         total[start:start + _WINDOW] += weight
     np.testing.assert_allclose(total, 1.0, atol=1e-6)

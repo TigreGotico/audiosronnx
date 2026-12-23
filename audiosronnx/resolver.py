@@ -16,6 +16,10 @@ import os
 from typing import Optional
 
 
+#: seconds without data after which a URL download fails
+TIMEOUT = 60
+
+
 def xdg_data_home() -> str:
     return os.environ.get("XDG_DATA_HOME") or os.path.join(
         os.path.expanduser("~"), ".local", "share"
@@ -37,16 +41,27 @@ def is_url(name: str) -> bool:
 
 
 def download_url(url: str, cache_dir: Optional[str] = None) -> str:
-    """Download an ONNX file from a URL into the cache (skipped if already present)."""
+    """Download an ONNX file from a URL into the cache (skipped if a non-empty copy is there)."""
     digest = hashlib.sha1(url.encode("utf-8")).hexdigest()[:16]
     folder = os.path.join(get_cache_dir(cache_dir), "url", digest)
     os.makedirs(folder, exist_ok=True)
     dest = os.path.join(folder, os.path.basename(url.split("?")[0]) or "model.onnx")
-    if not os.path.isfile(dest):
+    if not os.path.isfile(dest) or os.path.getsize(dest) == 0:
+        import shutil
+        import tempfile
         import urllib.request
 
-        with urllib.request.urlopen(url) as resp, open(dest, "wb") as f:
-            f.write(resp.read())
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            partial = os.path.join(tmp, "partial")
+            with urllib.request.urlopen(url, timeout=TIMEOUT) as resp, open(partial, "wb") as f:
+                shutil.copyfileobj(resp, f)
+                # http.client reports no error when the server closes the connection too early
+                expected = resp.headers.get("Content-Length")
+                if expected is not None and f.tell() != int(expected):
+                    raise ConnectionError(f"{url} sent {f.tell()} of {expected} bytes")
+                if f.tell() == 0:
+                    raise ConnectionError(f"{url} sent an empty body")
+            os.replace(partial, dest)
     return dest
 
 

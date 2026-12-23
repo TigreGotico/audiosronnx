@@ -77,13 +77,17 @@ sr = load_sr("lavasr", denoise=True, cutoff_hz=6000)
 ```
 
 - `denoise` (bool): run the UL-UNAS denoiser before extension.
+  The denoiser needs audio before the speech that it keeps. On a clip shorter than 1 s it
+  can remove most of the speech. Give it 1 s or more, or set `denoise=False` for a short
+  clip.
 - `cutoff_hz` (int): crossover for the spectral merge. By default the engine measures it on
   each clip. See [Operating envelope](#operating-envelope-of-lavasr-and-novasr).
 
 ## novasr
 
 A small conv1d / BigVGAN-snake generator that upsamples 16 kHz to 48 kHz in one
-time-domain pass. It is light on memory, and suits on-device use and quick dataset passes.
+time-domain pass. It is light on memory and suits on-device use. The [measured board](#measured-board) gives its
+speed and size.
 
 ## Operating envelope of lavasr and novasr
 
@@ -199,7 +203,7 @@ sr = load_sr("callenhancer", chunk_seconds=60)   # window very long calls
 - `chunk_seconds`: `0` (default) runs one length-invariant pass. A positive value windows
   the audio with a 2 s crossfaded overlap, trading a little seam overhead for much lower
   peak memory on long calls, since attention is O(T²). The smallest positive value is
-  `4`. A smaller value raises `ValueError`. The compute is about
+  `4`. A smaller, negative or non-finite value raises `ValueError`. The compute is about
   `chunk_seconds / (chunk_seconds - 2)` times that of one pass. That is 2 times at `4` and
   1.03 times at `60`.
 
