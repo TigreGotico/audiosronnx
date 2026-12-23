@@ -39,6 +39,7 @@ import numpy as np
 
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx._stft import istft, stft
+from audiosronnx._windows import crossfade_windows
 from audiosronnx.base import Denoiser, EngineEntry, register_engine
 from audiosronnx.resolver import resolve
 
@@ -151,24 +152,16 @@ class VoiceFixerAdapter(Denoiser):
             result[:min(n_out, out.size)] = out[:n_out]
             return result
 
-        stride = _WINDOW_SAMPLES - _OVERLAP_FRAMES * _HOP
         acc = np.zeros(n_out, dtype=np.float64)
         weight = np.zeros(n_out, dtype=np.float64)
-        overlap = _OVERLAP_FRAMES * _HOP
-        ramp = np.linspace(0.0, 1.0, overlap, dtype=np.float64)
-        start = 0
-        while start < n_out:
+        # the vocoder has no input phase: each window must start on the mel frame grid
+        n_grid = n_out + -n_out % _HOP
+        for start, envelope in crossfade_windows(n_grid, _WINDOW_SAMPLES, _OVERLAP_FRAMES * _HOP):
             chunk = x[start:start + _WINDOW_SAMPLES]
             restored = self._restore_window(chunk)[:chunk.size]
-            envelope = np.ones(restored.size, dtype=np.float64)
-            if start > 0:
-                span = min(overlap, restored.size)
-                envelope[:span] = ramp[:span]
-            if start + _WINDOW_SAMPLES < n_out and restored.size >= overlap:
-                envelope[-overlap:] = ramp[::-1]
+            envelope = envelope[:restored.size]
             acc[start:start + restored.size] += restored * envelope
             weight[start:start + restored.size] += envelope
-            start += stride
 
         return np.ascontiguousarray(
             acc / np.where(weight > 1e-8, weight, 1.0), dtype=np.float32)

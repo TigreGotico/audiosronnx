@@ -265,7 +265,8 @@ additive complex residual, so it corrects phase rather than reusing it.
 
 MossFormer's group attention captures the traced sequence length in a reshape, so the graph
 takes a fixed **401-frame** window (~2.5 s) and the adapter slides it with a crossfaded
-overlap. Upstream's own decode segments long audio for the same reason.
+overlap. The last window ends at the end of the clip, so it is a full window. Upstream's own
+decode segments long audio for the same reason.
 
 ## voicefixer
 
@@ -284,7 +285,9 @@ as an acoustic-model target, but not a faithful recovery of what was there. That
 SNR against a clean reference is the wrong yardstick for it, so the board scores it on the
 compound-degradation table above.
 
-It has two graphs, and it works over a fixed 5 s window that the adapter slides. It is checked against upstream on real speech.
+It has two graphs, and it works over a fixed 5 s window that the adapter slides. The
+last window ends at the end of the clip, rounded up to a whole mel hop of 441 samples, so
+that all windows share one frame grid. It is checked against upstream on real speech.
 
 ## unipase
 
@@ -337,8 +340,8 @@ model, not audio processed with it. `voiceisolator` declares "other" upstream, a
 other denoiser here is MIT or Apache-2.0, so choose this one deliberately.
 
 Demucs bakes its padding arithmetic into the trace, so the graphs take a fixed **10 s
-window** and the adapter slides that window with a crossfaded overlap. It is checked
-against upstream.
+window** and the adapter slides that window with a crossfaded overlap. The last window ends
+at the end of the clip. It is checked against upstream.
 
 ## voiceisolator
 
