@@ -4,8 +4,11 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from audiosronnx import _kaiser
 from audiosronnx._kaiser import kaiser_resample
 from audiosronnx._stft import istft, stft
+
+RATES = (8000, 16000, 22050, 24000, 44100, 48000)
 
 
 def test_kaiser_resample_length():
@@ -226,3 +229,35 @@ def test_lavasr_very_short_clip_has_the_right_length(size, denoise):
     out, rate = model.upscale(np.full(size, 0.1, dtype=np.float32), 16000)
     assert (out.size, rate) == (3 * size, 48000)
     assert np.isfinite(out).all()
+
+
+def _direct_sum(x: np.ndarray, orig_sr: int, new_sr: int) -> np.ndarray:
+    """torchaudio's Kaiser resampler as one float64 sum over the input for each output sample."""
+    lpw, beta = 16, 14.769656459379492
+    base = min(orig_sr, new_sr) * 0.945  # cutoff in Hz
+    n_out = -(-len(x) * new_sr // orig_sr)
+    out = np.empty(n_out)
+    for n in range(n_out):
+        t = (np.arange(len(x)) / orig_sr - n / new_sr) * base
+        near = np.abs(t) < lpw
+        window = np.i0(beta * np.sqrt(1 - (t[near] / lpw) ** 2)) / np.i0(beta)
+        out[n] = np.sum(x[near] * np.sinc(t[near]) * window) * base / orig_sr
+    return out
+
+
+@pytest.mark.parametrize("orig_sr", [1601, 8001, 44056])
+def test_kaiser_resample_of_coprime_rates_matches_a_float64_sum(orig_sr):
+    new_sr = 3200 if orig_sr == 1601 else 16000  # each grid needs several kernel blocks
+    x = np.random.default_rng(0).uniform(-1, 1, 400).astype(np.float32)
+    y = kaiser_resample(x, orig_sr, new_sr)
+    assert np.max(np.abs(y - _direct_sum(x, orig_sr, new_sr))) < 1e-6
+
+
+def test_each_pair_of_common_rates_is_one_kernel_block(monkeypatch):
+    x = np.random.default_rng(0).uniform(-1, 1, 4800).astype(np.float32)
+    inworld = {"lowpass_filter_width": 64, "rolloff": 0.9475937167399596}
+    cases = [(a, b, kw) for a in RATES for b in RATES for kw in ({}, inworld)]
+    default = [kaiser_resample(x, a, b, **kw) for a, b, kw in cases]
+    monkeypatch.setattr(_kaiser, "_BLOCK", 1 << 30)
+    for (a, b, kw), y in zip(cases, default):
+        assert np.array_equal(kaiser_resample(x, a, b, **kw), y), (a, b, kw)

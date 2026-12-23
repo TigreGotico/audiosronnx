@@ -56,5 +56,4 @@ def test_the_denoiser_inverts_its_frames_to_the_end_of_the_clip(upstream, size):
     out = model._run_denoiser(x)
 
     assert out.shape == x.shape
-    # The first 512 samples stay out: the chunk window is zero at frame 0.
-    np.testing.assert_allclose(out[512:], x[512:], atol=1e-6)
+    np.testing.assert_allclose(out, x, atol=1e-6)
