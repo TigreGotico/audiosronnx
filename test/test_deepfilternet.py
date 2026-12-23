@@ -123,7 +123,6 @@ class _Tap:
         return self._synthesis(spec)
 
 
-@pytest.mark.xfail(strict=True, reason="the deep filter runs on the masked spectrum")
 def test_the_deep_filter_reads_the_noisy_spectrum(pass_through):
     """Random gains and taps: with unit gains the masked and the noisy spectrum are equal.
 

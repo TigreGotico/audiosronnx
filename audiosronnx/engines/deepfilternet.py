@@ -1,8 +1,9 @@
 """DeepFilterNet3 denoise adapter: ``deepfilternet``.
 
 DeepFilterNet3 (Schröter et al.) is a two-stage speech denoiser: a coarse ERB-band gain
-mask, then *deep filtering* — a short complex FIR filter applied per low-frequency bin
-across neighbouring frames — which recovers detail a real-valued mask cannot.
+mask for the high bins, and *deep filtering* for the low ones — a short complex FIR filter
+applied per bin of the noisy spectrum across neighbouring frames — which recovers detail a
+real-valued mask cannot.
 
 It runs as the three ONNX graphs DeepFilterNet's own runtime uses::
 
@@ -156,12 +157,13 @@ class DeepFilterNetAdapter(Denoiser):
             None, {"emb": emb, "e3": e3, "e2": e2, "e1": e1, "e0": e0})[0]
 
         gains = np.asarray(erb_inv(mask[:, 0, :, :].astype(np.float32), self._erb_fb))
-        spec = spec * gains
+        enhanced = spec * gains
         if not self._mask_only:
+            # upstream forward(): the filter reads the noisy spectrum and gives the low bins
             coefs = self._df_dec.run(None, {"emb": emb, "c0": c0})[0]
-            spec = self._deep_filter(spec, coefs, frames)
+            enhanced[..., :_NB_DF] = self._deep_filter(spec, coefs, frames)[..., :_NB_DF]
 
-        out = np.asarray(self._df.synthesis(spec), dtype=np.float32).reshape(-1)
+        out = np.asarray(self._df.synthesis(enhanced), dtype=np.float32).reshape(-1)
         return out[_FFT - _HOP:][:n]
 
 

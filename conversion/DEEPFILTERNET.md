@@ -40,21 +40,26 @@ norm_tau 1.0 → `alpha = exp(-(hop/sr)/tau) = 0.99`.
 2. `feat_erb = erb_norm(erb(spec, erb_widths), alpha)`; `feat_spec = unit_norm(spec[:, :96], alpha)` as re/im.
 3. **`pad_feat` both features** — see below.
 4. `enc` → `emb`, `c0`, `e0..e3`; `erb_dec` → `m`; `df_dec` → `coefs`.
-5. Mask: `spec *= erb_inv(m, erb_widths)` (32 bands → 481 bins).
-6. Deep filter over the low 96 bins, then `df.synthesis(spec)`.
+5. Mask: `masked = spec * erb_inv(m, erb_widths)` (32 bands → 481 bins).
+6. Deep filter over the low 96 bins of `spec`, the noisy spectrum. The bins above come from
+   `masked`, as in `forward` of `df/deepfilternet3.py`. DeepFilterNet2 filters the masked
+   spectrum instead.
+7. `df.synthesis`. `libdf` analysis plus synthesis delays the signal by `n_fft - hop` = 480
+   samples, so the input is padded by `n_fft` and the output is cut from sample 480, as in
+   `enhance` of `df/enhance.py`.
 
 ## The two things that are easy to get wrong
 
-Both are caught by the acceptance test; keep them in mind if the numbers ever move.
+Keep them in mind if the numbers ever move.
 
 - **`coefs` are freq-major.** `df_dec` emits `[B, T, F=96, O=5, 2]` (bin, then tap, then
   re/im) — *not* `[B, T, O, F, 2]`. Reshape freq-first, then `transpose(0, 3, 1, 2)` to the
   `[B, O, T, F]` the einsum wants. Transposing O and F yields fluent-sounding but wrong
-  output: `corr(clean, denoised)` collapses to **0.31**.
+  output.
 - **`pad_feat` lives outside the exported graph.** The model applies
   `ConstantPad2d((0, 0, -conv_lookahead, conv_lookahead))` to both features before `enc`: a
   *negative* pad — drop 2 frames from the front, append 2 zero frames. Skipping it puts every
-  mask and coefficient 2 frames out of step (corr 0.9697 → 0.9533).
+  mask and coefficient 2 frames out of step.
 
 The deep filter itself is `einsum("tfn,ntf->tf", taps, coefs)` over time-unfolded frames,
 padded `(df_order-1-df_lookahead)` before and `df_lookahead` after — matching
@@ -64,18 +69,18 @@ padded `(df_order-1-df_lookahead)` before and `df_lookahead` after — matching
 
 Bit-exact parity against upstream is unavailable (torch segfaults libdf), so the engine is
 validated at the signal level: real speech + white noise must come back cleaner *and* still
-be the same speech.
+be the same speech. The clip is the first 3 s of `test/resources/speech16k.wav` at 48 kHz,
+with white noise (seed 0) at 5 dB SNR.
 
-| | SI-SDR | corr(clean, denoised) |
+| | SI-SDR | corr with the clean speech |
 |---|---|---|
-| noisy input | 2.82 dB | 0.8105 |
-| **denoised** | **11.97 dB** | **0.9697** |
-
-**+9.15 dB SI-SDR.** Stage ablations: mask-only 0.9231, mask+DF 0.9533, mask+DF+`pad_feat`
-0.9697. The STFT round-trip is exact on its own (corr 0.9999, one hop of latency), so a
-regression here points at the mask or the filter, not the frontend.
+| noisy input | 5.01 dB | 0.8719 |
+| **denoised** | **15.97 dB** | **0.9876** |
 
 ## Do not put this in front of ASR
+
+The WER figures in this section come from a pipeline that ran the deep filter on the masked
+spectrum.
 
 Denoising **degrades** recognition. Measured on 16 real Common Voice Arabic clips against
 their ground-truth sentences, corrupted with pink and babble noise at 0/5/10 dB and
