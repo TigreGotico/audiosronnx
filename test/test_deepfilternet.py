@@ -160,3 +160,23 @@ def test_the_deep_filter_reads_the_noisy_spectrum(pass_through):
     assert np.allclose(got[:8], expected[:8], rtol=1e-5, atol=1e-7)  # frames clear of the end
     assert got.shape == expected.shape and np.allclose(got, expected, rtol=1e-5, atol=1e-7)
 
+
+def test_mask_only_applies_the_band_gains_and_skips_the_deep_filter(pass_through):
+    import libdf
+
+    x = _noise(4800)
+    stft = libdf.DF(sr=48000, fft_size=960, hop_size=480, nb_bands=32, min_nb_erb_freqs=2)
+    noisy = stft.analysis(np.pad(x, (0, 960))[None])[0]
+    frames = noisy.shape[0]
+    gains = np.random.default_rng(1).uniform(0.0, 1.0, (1, 1, frames, 32)).astype(np.float32)
+    band_gains = np.repeat(gains[0, 0], stft.erb_widths().astype(int), axis=1)
+
+    def unused(feeds):
+        raise AssertionError("mask_only must not run the deep-filter decoder")
+
+    pass_through._mask_only = True
+    pass_through._df = _Tap(pass_through._df)
+    pass_through._erb_dec = _Graph(lambda feeds: [gains])
+    pass_through._df_dec = _Graph(unused)
+    pass_through.denoise(x, sample_rate=48000)
+    assert np.allclose(pass_through._df.spec[0], noisy * band_gains, rtol=1e-5, atol=1e-7)

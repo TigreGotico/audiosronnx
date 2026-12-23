@@ -98,7 +98,7 @@ transcribed with the project's Arabic ASR:
 Mean WER **0.533 → 0.583** (improved 19/96 conditions, worse 35/96); the loss is largest at
 low SNR, where help is most wanted. This is the expected trade — the model optimizes
 perceptual quality, and the artifacts it leaves cost a recognizer more than the noise it
-removes. The engine is correct (see the SI-SDR/ablation results above); the metric simply
+removes. The engine is correct (see the SI-SDR results above); the metric simply
 disagrees with the use case.
 
 So: use it for **perceptual** cleanup — reference clips for cloning, listening sets — and

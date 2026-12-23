@@ -23,6 +23,8 @@ jobs:
   deepfilternet:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -30,5 +32,6 @@ jobs:
           python-version: "3.11"
       - run: pip install uv
       - run: uv pip install --system --prerelease=allow --only-binary DeepFilterLib -e ".[test,deepfilternet]"
+      # without libdf the tests of the real STFT skip and the job passes
+      - run: python -c "import libdf"
       - run: pytest -rs test/test_deepfilternet.py
-
