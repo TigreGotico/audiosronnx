@@ -13,6 +13,9 @@ import math
 
 import numpy as np
 
+#: kernel values that are computed at a time, each float64 temporary then holds at most 1 MiB
+_BLOCK = 1 << 17
+
 
 def _sinc_resample_kernel(
     orig_freq: int, new_freq: int, gcd: int,
@@ -23,19 +26,22 @@ def _sinc_resample_kernel(
     base_freq = min(orig_freq, new_freq) * rolloff
     width = math.ceil(lowpass_filter_width * orig_freq / base_freq)
 
-    idx = np.arange(-width, width + orig_freq, dtype=np.float64)[None, None] / orig_freq
-    t = np.arange(0, -new_freq, -1, dtype=np.float64)[:, None, None] / new_freq + idx
-    t = t * base_freq
-    t = np.clip(t, -lowpass_filter_width, lowpass_filter_width)
-
-    from numpy import i0
-    window = i0(beta * np.sqrt(1 - (t / lowpass_filter_width) ** 2)) / i0(beta)
-
-    t = t * math.pi
+    idx = np.arange(-width, width + orig_freq, dtype=np.float64) / orig_freq
+    phases = np.arange(0, -new_freq, -1, dtype=np.float64) / new_freq
     scale = base_freq / orig_freq
-    kernels = np.where(t == 0, 1.0, np.sin(t) / np.where(t == 0, 1.0, t))
-    kernels = kernels * window * scale
-    return kernels.astype(np.float32), width, orig_freq, new_freq
+    kernels = np.empty((new_freq, idx.size), dtype=np.float32)
+    rows = max(1, _BLOCK // idx.size)
+    for start in range(0, new_freq, rows):
+        t = phases[start:start + rows, None] + idx
+        t = t * base_freq
+        t = np.clip(t, -lowpass_filter_width, lowpass_filter_width)
+
+        window = np.i0(beta * np.sqrt(1 - (t / lowpass_filter_width) ** 2)) / np.i0(beta)
+
+        t = t * math.pi
+        block = np.where(t == 0, 1.0, np.sin(t) / np.where(t == 0, 1.0, t))
+        kernels[start:start + rows] = block * window * scale
+    return kernels, width, orig_freq, new_freq
 
 
 def kaiser_resample(
@@ -60,7 +66,7 @@ def kaiser_resample(
         strides=(padded.strides[0] * orig_freq, padded.strides[0]),
     )
     # [num_frames, new_freq] = windows @ kernel[c].T, then interleave phases row-major
-    out = windows @ kernel[:, 0, :].T  # (n_frames, new_freq)
+    out = windows @ kernel.T  # (n_frames, new_freq)
     resampled = out.reshape(-1)
     target_len = int(math.ceil(new_freq * length / orig_freq))
     return np.ascontiguousarray(resampled[:target_len], dtype=np.float32)
