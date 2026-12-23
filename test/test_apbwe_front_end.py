@@ -23,7 +23,6 @@ class _Recorder:
         return [feeds["log_amp"], feeds["pha"]]
 
 
-@pytest.mark.xfail(strict=True, reason="apbwe resamples with a narrower low-pass than upstream")
 @pytest.mark.parametrize("rate", [8000, 16000, 44100])
 def test_the_network_input_matches_upstream(rate):
     upstream = np.load(_UPSTREAM)
@@ -33,4 +32,5 @@ def test_the_network_input_matches_upstream(rate):
 
     feeds = model._sess.feeds
     spectrum = np.exp(feeds["log_amp"][0]) * np.exp(1j * feeds["pha"][0])
-    np.testing.assert_allclose(spectrum[:, ::4], upstream[f"spectrum{rate}"], rtol=0, atol=1e-4)
+    # a bin near zero is the 1e-4 floor at an arbitrary phase, so two of them differ by 2e-4
+    np.testing.assert_allclose(spectrum[:, ::4], upstream[f"spectrum{rate}"], rtol=0, atol=3e-4)
