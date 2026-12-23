@@ -40,9 +40,7 @@ def _voicefixer(monkeypatch, restore):
     return engine
 
 
-@pytest.mark.parametrize("n", [
-    pytest.param(n, marks=pytest.mark.xfail(strict=True, reason="the last window starts off the mel grid")) if n > _VF and n % voicefixer._HOP else n
-    for n in _lengths(_VF, _VF_STRIDE)])
+@pytest.mark.parametrize("n", _lengths(_VF, _VF_STRIDE))
 def test_voicefixer_windows(monkeypatch, n):
     x = (np.arange(n) / n).astype(np.float32)  # each value tells its position
     windows = []
@@ -57,7 +55,6 @@ def test_voicefixer_windows(monkeypatch, n):
     np.testing.assert_allclose(out, x, atol=1e-6)
 
 
-@pytest.mark.xfail(strict=True, reason="the last window starts off the mel grid")
 @pytest.mark.parametrize("off_grid", [1, 110, 220, 330, 440])
 def test_voicefixer_windows_keep_the_phase_of_a_tone(monkeypatch, off_grid):
     # A vocoder reads mel frames on the grid of its window and no input phase. So this fake

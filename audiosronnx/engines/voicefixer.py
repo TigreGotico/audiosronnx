@@ -154,7 +154,9 @@ class VoiceFixerAdapter(Denoiser):
 
         acc = np.zeros(n_out, dtype=np.float64)
         weight = np.zeros(n_out, dtype=np.float64)
-        for start, envelope in crossfade_windows(n_out, _WINDOW_SAMPLES, _OVERLAP_FRAMES * _HOP):
+        # the vocoder has no input phase: each window must start on the mel frame grid
+        n_grid = n_out + -n_out % _HOP
+        for start, envelope in crossfade_windows(n_grid, _WINDOW_SAMPLES, _OVERLAP_FRAMES * _HOP):
             chunk = x[start:start + _WINDOW_SAMPLES]
             restored = self._restore_window(chunk)[:chunk.size]
             envelope = envelope[:restored.size]

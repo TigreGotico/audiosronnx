@@ -265,7 +265,8 @@ additive complex residual, so it corrects phase rather than reusing it.
 
 MossFormer's group attention captures the traced sequence length in a reshape, so the graph
 takes a fixed **401-frame** window (~2.5 s) and the adapter slides it with a crossfaded
-overlap. The last window ends at the end of the clip, so it is a full window. Upstream's own decode segments long audio for the same reason.
+overlap. The last window ends at the end of the clip, so it is a full window. Upstream's own
+decode segments long audio for the same reason.
 
 ## voicefixer
 
@@ -285,7 +286,8 @@ SNR against a clean reference is the wrong yardstick for it, so the board scores
 compound-degradation table above.
 
 It has two graphs, and it works over a fixed 5 s window that the adapter slides. The
-last window ends at the end of the clip. It is checked against upstream on real speech.
+last window ends at the end of the clip, rounded up to a whole mel hop of 441 samples, so
+that all windows share one frame grid. It is checked against upstream on real speech.
 
 ## unipase
 
