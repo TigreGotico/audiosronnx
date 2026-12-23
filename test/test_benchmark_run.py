@@ -54,7 +54,7 @@ def bench(monkeypatch, tmp_path):
     def go(out, engine="gtcrn", **kwargs):
         ticks = iter(range(10000))
         return run.run(engine, "noisy", out, clock=lambda: next(ticks) / 2, peak_mb=lambda: 100.0,
-                       scorer=lambda condition, outputs, *a: ({"m": float(outputs[0][0])}, {}, 0.0), **kwargs)
+                       scorer=lambda condition, outputs, *a: ({"m": float(outputs[0][0])}, {}, {}), **kwargs)
 
     go.calls, go.failing = calls, failing
     return go
@@ -88,7 +88,7 @@ def test_load_s_holds_the_build_and_the_sessions_only(bench, monkeypatch, tmp_pa
 
     monkeypatch.setattr(run, "_load", load)
     path = run.run("gtcrn", "noisy", tmp_path, clock=lambda: now[0], peak_mb=lambda: 1.0,
-                   scorer=lambda *a: ({"m": 0.0}, {}, 0.0))
+                   scorer=lambda *a: ({"m": 0.0}, {}, {}))
     _, rows = results.read(path)
     assert (rows[0]["load_s"], rows[0]["proc_s"]) == (5.0, 7.0)
 
@@ -279,20 +279,20 @@ def metrics(monkeypatch):
 def test_each_failed_metric_keeps_its_reason_and_the_others_their_scores(metrics):
     metrics.update(dnsmos="no model", stoi="too short")
     audio = np.zeros(SR, dtype=np.float32)
-    scores, errors, delay = score.score("noisy", [audio], SR, [audio], SR, audio, SR)
+    scores, errors, facts = score.score("noisy", [audio], SR, [audio], SR, audio, SR)
     assert sorted(scores) == sorted(score.keys("noisy"))
     assert errors == {"dnsmos.ovrl": "no model", "dnsmos.sig": "no model", "dnsmos.bak": "no model",
                       "stoi": "too short"}
-    assert scores["estoi"] == 0.0 and scores["speaker_similarity"] == 0.9 and delay is None  # silence
+    assert scores["estoi"] == 0.0 and scores["speaker_similarity"] == 0.9 and facts["delay_ms"] is None  # silence
 
 
 def test_separation_takes_the_best_order_of_the_outputs(metrics):
     first, second = (np.random.default_rng(i).standard_normal(SR).astype(np.float32) * 0.1 for i in (1, 2))
     mixture = first + second
-    scores, errors, delay = score.score("sep0db", [second, first], SR, [first, second], SR, mixture, SR)
+    scores, errors, facts = score.score("sep0db", [second, first], SR, [first, second], SR, mixture, SR)
     # the outputs are the references in the other order, so both errors are zero
     expected = np.mean([np.mean((mixture - ref) ** 2) for ref in (first, second)])
-    assert not errors and delay == 0.0
+    assert not errors and facts["delay_ms"] == 0.0 and facts["correlation"] == 1.0
     assert scores["si_sdri"] == pytest.approx(expected, rel=1e-5)
     assert scores["estoi"] == 0.0
 
@@ -315,18 +315,23 @@ def test_sigmos_gets_48_khz_under_restore(metrics):
 def test_the_delay_of_the_output_is_measured_and_not_removed(metrics):
     ref = _noise(1)
     late = np.concatenate([np.zeros(160, np.float32), ref[:-160]])
-    scores, _, delay = score.score("noisy", [late], SR, [ref], SR, ref, SR)
-    assert delay == 10.0  # 160 samples at 16 kHz
+    scores, _, facts = score.score("noisy", [late], SR, [ref], SR, ref, SR)
+    assert facts["delay_ms"] == 10.0  # 160 samples at 16 kHz
+    assert facts["correlation"] > 0.98
     assert scores["estoi"] < -0.01  # minus the squared error: the metric sees the late output
-    assert score.score("noisy", [ref[160:]], SR, [ref[:-160]], SR, ref, SR)[2] == -10.0
+    assert score.score("noisy", [ref[160:]], SR, [ref[:-160]], SR, ref, SR)[2]["delay_ms"] == -10.0
+    assert score.score("noisy", [_noise(2)], SR, [ref], SR, ref, SR)[2]["correlation"] < 0.1
 
 
 def test_an_output_of_another_length_has_no_score(metrics):
-    ref = _noise(1)
-    scores, errors, delay = score.score("noisy", [ref[:int(0.9 * SR)]], SR, [ref], SR, ref, SR)
-    assert set(scores.values()) == {None} and delay is None
+    ref = _noise(1)  # 1 s, so the limit is 50 ms
+    scores, errors, facts = score.score("noisy", [ref[:int(0.9 * SR)]], SR, [ref], SR, ref, SR)
+    assert set(scores.values()) == {None} and facts["delay_ms"] is None and facts["length_ms"] == -100.0
     assert errors["si_sdr"] == "length: the output holds 0.900 s and the reference 1.000 s"
-    assert not score.score("noisy", [ref[:int(0.995 * SR)]], SR, [ref], SR, ref, SR)[1]
+    _, errors, facts = score.score("noisy", [ref[:int(0.96 * SR)]], SR, [ref], SR, ref, SR)
+    assert not errors and facts["length_ms"] == -40.0
+    long = _noise(1, seconds=10.0)  # 1 % is 100 ms
+    assert not score.score("noisy", [long[:int(9.92 * SR)]], SR, [long], SR, long, SR)[1]
 
 
 def test_lsd_and_mel_l1_see_the_output_at_the_level_of_the_reference(metrics):
@@ -345,3 +350,40 @@ def test_the_direct_path_of_a_room_is_stronger_than_its_tail():
         room = mix.synthetic_reverb(np.random.default_rng(seed), impulse, SR, rt60=0.35)
         ratios.append(10 * np.log10(room[0] ** 2 / np.sum(room[1:] ** 2)))
     assert all(-0.01 <= r <= 10.01 for r in ratios) and max(ratios) - min(ratios) > 2
+
+
+def test_a_retry_keeps_the_rows_in_manifest_order(bench, tmp_path):
+    bench.failing.add(3)
+    bench(tmp_path)
+    bench.failing.clear()
+    _, rows = results.read(bench(tmp_path, retry_failed=True))
+    assert [r["n"] for r in rows] == list(range(7))
+
+
+def test_a_first_clip_that_fails_is_a_row(bench, tmp_path):
+    bench.failing.add(1)  # the warm-up of the engine process, on the first clip
+    bench.failing.add(3)  # the same clip in the loop: call 2 is the noise that makes the sessions
+    _, rows = results.read(bench(tmp_path))
+    assert [r["id"] for r in rows if r["errors"]] == ["p1_000"] and len(rows) == 7
+    assert rows[0]["delay_ms"] is None
+
+
+def test_a_file_from_a_changed_tree_is_not_continued(bench, monkeypatch, tmp_path):
+    monkeypatch.setattr(run, "_commit", lambda: "abc-dirty")
+    bench(tmp_path, limit=2)
+    with pytest.raises(SystemExit, match="changed tree"):
+        bench(tmp_path, limit=2)
+
+
+def test_the_correlation_limit_parts_a_late_copy_from_a_resynthesis():
+    from benchmarks.render import MIN_CORRELATION
+
+    ref = _noise(1) * np.abs(np.sin(2 * np.pi * 3 * np.arange(SR) / SR)).astype(np.float32)
+    late = np.concatenate([np.zeros(160, np.float32), ref[:-160]])
+    noisy = late + _noise(2) * (ref.std() / _noise(2).std()) * 10 ** (5 / 20)  # -5 dB SNR
+    # the magnitudes of each frame with another phase: no waveform is kept
+    frames = np.fft.rfft(ref.reshape(-1, 500), axis=1)
+    phase = np.exp(2j * np.pi * np.random.default_rng(3).random(frames.shape))
+    resynthesis = np.fft.irfft(np.abs(frames) * phase, 500, axis=1).ravel().astype(np.float32)
+    assert score._delay_ms(noisy, ref, SR)[1] >= MIN_CORRELATION
+    assert score._delay_ms(resynthesis, ref, SR)[1] < MIN_CORRELATION

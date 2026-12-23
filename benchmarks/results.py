@@ -1,8 +1,8 @@
 """Result files: one JSON line of header, then one line for each clip.
 
 A row holds the clip (``n`` is its place in the manifest), the CPU, the times, the peak
-memory of the engine process up to that clip, the delay of the output against the reference,
-and ``scores`` with ``errors``.
+memory of the engine process up to that clip, the delay, correlation and length difference of
+the output against the reference, and ``scores`` with ``errors``.
 
 Join the parts of a split run; ``--limit`` is the one of the run::
 
@@ -43,13 +43,16 @@ def resume(path: Path, header: dict, retry_failed: bool = False) -> set[str]:
     """Make ``path`` ready for appends and give the ids of the clips that it holds.
 
     A cut last line is removed, and with ``retry_failed`` so is each row with an error. A
-    file of another run is refused.
+    file of another run is refused, and so is a file that a changed tree made: two changed
+    trees have one commit name.
     """
     found, rows = read(path) if path.is_file() else (None, [])
     if found is not None and found != header:
         differ = sorted(k for k in {*found, *header} if found.get(k) != header.get(k))
         raise SystemExit(f"{path} is from another run: {', '.join(differ)} differ. "
                          "Remove it or give another --out.")
+    if found is not None and found["commit"].endswith("-dirty"):
+        raise SystemExit(f"{path} is from a changed tree. Commit the change, then remove the file.")
     if retry_failed:
         rows = [row for row in rows if not row["errors"]]
     write(path, header, rows)
@@ -134,19 +137,46 @@ def summarize(result: tuple[dict, list[dict]], baseline: tuple[dict, list[dict]]
     return summary
 
 
+def left_out(header: dict, rows: list[dict], other: dict) -> str:
+    """Why a run cannot stand beside the run of header ``other``; empty when it can."""
+    if header["commit"].endswith("-dirty"):
+        return "made from a changed tree"
+    if len({row["id"] for row in rows}) != header["clips"]:
+        return f"{len(rows)} of {header['clips']} clips"
+    if header["manifest_sha256"] != other["manifest_sha256"]:
+        return "another manifest"
+    if header["versions"]["speechonnxmetrics"] != other["versions"]["speechonnxmetrics"]:
+        return "another speechonnxmetrics version"
+    if header["threads"] != other["threads"]:
+        return "another thread count"
+    return ""
+
+
+#: score keys where a lower value is the better one
+LOWER_IS_BETTER = {"lsd", "mel_l1", "mcd"}
+
+
 def compare(a: Path, b: Path) -> str:
-    """A table of engine ``a`` against engine ``b``."""
+    """A table of engine ``a`` against engine ``b``, on the clips that both scored."""
     first, second = read(a), read(b)
-    of_a, of_b = summarize(first, second), summarize(second, first)
+    for path, (header, rows), other in ((a, first, second[0]), (b, second, first[0])):
+        reason = left_out(header, rows, other)
+        if reason:
+            raise SystemExit(f"{path} cannot be compared: {reason}")
     names = first[0]["engine"], second[0]["engine"]
-    lines = [f"| metric | {names[0]} | {names[1]} | {names[0]} - {names[1]} [95 %] | pairs |",
-             "| --- | --- | --- | --- | --- |"]
-    for key, entry in of_a.items():
-        means = [f"{s[key]['mean']:.3f}" if "mean" in s.get(key, {}) else "-" for s in (of_a, of_b)]
+    scores = [{row["id"]: row["scores"] for row in rows} for _, rows in (first, second)]
+    lines = [f"| metric | {names[0]} | {names[1]} | {names[0]} - {names[1]} [95 %] | pairs | |",
+             "| --- | --- | --- | --- | --- | --- |"]
+    for key, entry in summarize(first, second).items():
+        ids = [i for i in scores[0] if all(of.get(i, {}).get(key) is not None for of in scores)]
+        means = [f"{statistics.fmean(of[i][key] for i in ids):.3f}" if ids else "-" for of in scores]
         diff = f"{entry['diff']:+.3f}" if "diff" in entry else "-"
+        note = f"no interval below {MIN_PAIRS} pairs"
         if "diff_low" in entry:
             diff += f" [{entry['diff_low']:+.3f}, {entry['diff_high']:+.3f}]"
-        lines.append(f"| {key} | {means[0]} | {means[1]} | {diff} | {entry['pairs']} |")
+            note = "no difference shown" if entry["diff_low"] <= 0 <= entry["diff_high"] else ""
+        label = f"{key} ↓" if key in LOWER_IS_BETTER else key
+        lines.append(f"| {label} | {means[0]} | {means[1]} | {diff} | {entry['pairs']} | {note} |")
     return "\n".join(lines)
 
 

@@ -44,7 +44,7 @@ from audiosronnx.base import ENGINE_REGISTRY
 from . import results
 from .clips import CACHE_DIR, MANIFEST_DIR, load_clips, load_manifest, manifest_sha256, select
 from .mix import CONDITIONS, degrade
-from .score import keys, score
+from .score import NO_FACTS, keys, score
 
 BENCH_DIR = Path(__file__).resolve().parent
 OUT_DIR = BENCH_DIR / "results" / "published"
@@ -205,7 +205,11 @@ def run(engine: str, condition: str, out_dir: Path = OUT_DIR, *, limit: Optional
         call = _load(engine, condition, threads)
         built = clock() - start
         with _session_seconds(clock) as sessions:
-            call(audio, sr)
+            try:
+                call(audio, sr)
+            except Exception:  # noqa: BLE001 - the clip gets its row below
+                rate = _noise_rate(condition)
+                call((0.1 * np.random.default_rng(0).standard_normal(rate)).astype(np.float32), rate)
     load_s = built + sum(sessions)
 
     header = {"engine": engine, "condition": condition, "set": set_name, "dataset": manifest["dataset"],
@@ -227,14 +231,16 @@ def run(engine: str, condition: str, out_dir: Path = OUT_DIR, *, limit: Optional
             proc_s = None
             scores = dict.fromkeys(keys(condition))
             errors = dict.fromkeys(scores, f"engine: {type(exc).__name__}: {exc}"[:200])
-            delay_ms = None
+            facts = NO_FACTS
         else:
-            scores, errors, delay_ms = scorer(condition, outputs, out_sr, refs, clip.sr, audio, sr)
+            scores, errors, facts = scorer(condition, outputs, out_sr, refs, clip.sr, audio, sr)
         results.append(path, {"n": clip.position, "id": clip.id, "cpu": cpu,
                               "audio_s": round(len(audio) / sr, 3), "proc_s": proc_s,
                               "load_s": round(load_s, 3), "peak_mb": round(peak_mb(), 1),
-                              "delay_ms": delay_ms, "scores": scores, "errors": errors})
+                              **facts, "scores": scores, "errors": errors})
         print(f"{engine} {condition}: {clip.position + 1} {clip.id}", file=sys.stderr)
+    header, rows = results.read(path)
+    results.write(path, header, sorted(rows, key=lambda row: row["n"]))  # a retry appends old clips
     return path
 
 

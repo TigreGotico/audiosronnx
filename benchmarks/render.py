@@ -1,18 +1,21 @@
 """Render the result files into the docs, between HTML comment markers.
 
 ``python -m benchmarks.render`` reads ``results/published/<condition>/<engine>.jsonl`` and
-rewrites each ``<!-- benchmark:ID:start -->`` to ``<!-- benchmark:ID:end -->`` block. A table
-takes whole runs only, with the manifest, metrics version and thread count of ``input``; each
-file that is left out is named. A block with no result stays as it is. The same files give the
+the committed manifests, and rewrites each ``<!-- benchmark:ID:start -->`` to ``<!-- benchmark:ID:end -->`` block. A table
+takes whole runs of the committed manifest only, from an unchanged tree, with the metrics
+version and thread count of ``input``; each file that is left out is named. A block with no result stays as it is. The same files give the
 same text.
 """
 from __future__ import annotations
 
+import argparse
 import re
 import statistics
 from pathlib import Path
+from typing import Optional
 
 from . import results
+from .clips import MANIFEST_DIR, load_manifest, manifest_sha256
 from .score import keys
 
 BENCH_DIR = Path(__file__).resolve().parent
@@ -28,6 +31,10 @@ SECTIONS = [
 ]
 #: the metric of the first table of each condition; other conditions use DNSMOS
 _HEADLINE = {"sr8k": "sigmos.ovrl", "sr16k": "sigmos.ovrl", "restore": "sigmos.ovrl", "sep0db": "si_sdri"}
+#: below this correlation the peak gives no delay. In a synthetic check on speech-like
+#: signals, an output with the magnitudes of the reference and random phase reaches 0.29,
+#: and a late copy in noise at -5 dB SNR keeps 0.47
+MIN_CORRELATION = 0.4
 _LABELS = {"dnsmos.ovrl": "DNSMOS OVRL", "dnsmos.sig": "DNSMOS SIG", "dnsmos.bak": "DNSMOS BAK",
            "sigmos.ovrl": "SIGMOS OVRL", "si_sdr": "SI-SDR dB", "si_sdri": "SI-SDRi dB",
            "stoi": "STOI", "estoi": "ESTOI", "lsd": "LSD ↓", "mel_l1": "mel-L1 ↓", "mcd": "MCD ↓",
@@ -54,9 +61,11 @@ def _diff(entry: dict) -> str:
 
 
 def _delay(rows: list[dict]) -> str:
-    """The median delay, marked with ``*`` above 1 ms."""
-    delays = [row["delay_ms"] for row in rows if row["delay_ms"] is not None]
-    if not delays:
+    """The median delay of the clips where the correlation gives one, marked with ``*`` above
+    1 ms. No figure when those are fewer than half of the clips."""
+    measured = [row for row in rows if row["delay_ms"] is not None]
+    delays = [row["delay_ms"] for row in measured if row["correlation"] >= MIN_CORRELATION]
+    if not delays or 2 * len(delays) < len(measured):
         return "—"
     median = statistics.median(delays)
     return f"{median:.2f}" + (" \\*" if abs(median) > 1 else "")
@@ -67,20 +76,7 @@ def _table(header: list[str], rows: list[list]) -> str:
     return "\n".join("| " + " | ".join(str(c).replace("|", "\\|") for c in line) + " |" for line in lines)
 
 
-def _left_out(header: dict, rows: list[dict], baseline: dict) -> str:
-    """Why a run cannot stand in the table of ``baseline``; empty when it can."""
-    if len({row["id"] for row in rows}) != header["clips"]:
-        return f"{len(rows)} of {header['clips']} clips"
-    if header["manifest_sha256"] != baseline["manifest_sha256"]:
-        return "another manifest than input"
-    if header["versions"]["speechonnxmetrics"] != baseline["versions"]["speechonnxmetrics"]:
-        return "another speechonnxmetrics version than input"
-    if header["threads"] != baseline["threads"]:
-        return "another thread count than input"
-    return ""
-
-
-def _results(folder: Path) -> dict:
+def _results(folder: Path, manifests: Path) -> dict:
     """``{engine: (header, rows)}`` of the runs of one condition that a table takes."""
     found = {}
     for path in sorted(folder.glob("*.jsonl")):
@@ -94,12 +90,17 @@ def _results(folder: Path) -> dict:
             continue
         if header["engine"] != path.stem:
             raise ValueError(f"{name} holds the run of {header['engine']}")
-        found[path.stem] = header, rows
+        if not (manifests / f"{header['set']}.json").is_file():
+            print(f"{name}: left out, no manifest of {header['set']}")
+        elif manifest_sha256(load_manifest(header["set"], manifests)) != header["manifest_sha256"]:
+            print(f"{name}: left out, not the run of the committed manifest")
+        else:
+            found[path.stem] = header, rows
     if "input" not in found:
         return {}
     baseline = found["input"][0]
     for engine, (header, rows) in list(found.items()):
-        reason = _left_out(header, rows, baseline)
+        reason = results.left_out(header, rows, baseline)
         if reason:
             print(f"{folder.name}/{engine}.jsonl: left out, {reason}")
             del found[engine]
@@ -111,15 +112,17 @@ def _condition(condition: str, found: dict) -> str:
     baseline = found["input"]
     summaries = {engine: results.summarize(result, baseline) for engine, result in found.items()}
     head = _HEADLINE.get(condition, "dnsmos.ovrl")
-    # every headline metric is higher-is-better; an engine with no difference comes last
+    # Every headline metric is higher-is-better. A mean without its failed clips is not the
+    # mean of the others, so an engine with failed clips comes after the complete ones.
+    failed_clips = {e: sum(summaries[e][head]["failed"].values()) for e in found}
     engines = sorted((e for e in found if e != "input"),
-                     key=lambda e: (-summaries[e][head].get("diff", float("-inf")), e))
+                     key=lambda e: (failed_clips[e] > 0, -summaries[e][head].get("diff", float("-inf")), e))
 
     main = []
     for engine in ["input", *engines]:
         header, rows = found[engine]
         entry = summaries[engine][head]
-        failed = sum(entry["failed"].values())
+        failed = failed_clips[engine]
         if engine == "input":
             main.append(["input (untouched)", "—", _mean(entry), "—", entry["n"], failed, *["—"] * 8])
             continue
@@ -154,8 +157,13 @@ def _condition(condition: str, found: dict) -> str:
         "Other metrics: the mean, then the difference to the input.",
         _table(["Engine", *(_LABELS[k] for k in others)], more),
     ]
+    notes = []
     if any(row[6].endswith("*") for row in main):
-        parts.insert(3, "\\* The median delay is above 1 ms. The metrics against the reference see the late output.")
+        notes.append(f"\\* The median delay is above 1 ms, in clips where the output follows the reference "
+                     f"(correlation {MIN_CORRELATION} or more). The metrics against the reference see it.")
+    if any(failed_clips.values()):
+        notes.append("Engines with failed clips come after the complete ones: their scores leave those clips out.")
+    parts[3:3] = notes
     if failures:
         parts.append("Failed scores:\n\n" + "\n".join(failures))
     return "\n\n".join(parts)
@@ -171,13 +179,13 @@ def _replace_block(text: str, marker: str, content: str) -> str:
     return pattern.sub(lambda _: block, text)
 
 
-def render_all(published: Path = PUBLISHED_DIR, repo: Path = REPO) -> list[Path]:
+def render_all(published: Path = PUBLISHED_DIR, repo: Path = REPO, manifests: Path = MANIFEST_DIR) -> list[Path]:
     """Write every block that has results. Gives the files that changed."""
     changed: list[Path] = []
     for marker, document, conditions in SECTIONS:
         tables = []
         for condition in conditions:
-            found = _results(published / condition)
+            found = _results(published / condition, manifests)
             if len(found) > 1:
                 tables.append(_condition(condition, found))
             else:
@@ -194,8 +202,13 @@ def render_all(published: Path = PUBLISHED_DIR, repo: Path = REPO) -> list[Path]
     return changed
 
 
-def main() -> int:
-    for path in render_all():
+def main(argv: Optional[list[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--results", type=Path, default=PUBLISHED_DIR)
+    ap.add_argument("--repo", type=Path, default=REPO, help="the tree whose docs get the tables")
+    ap.add_argument("--manifests", type=Path, default=MANIFEST_DIR)
+    args = ap.parse_args(argv)
+    for path in render_all(args.results, args.repo, args.manifests):
         print(f"updated {path}")
     return 0
 

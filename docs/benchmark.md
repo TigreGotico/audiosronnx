@@ -37,7 +37,7 @@ python -m benchmarks.render
 `run` writes `benchmarks/results/published/<condition>/<engine>.jsonl`. Give `--out` for a
 trial run. A run that stops continues at the next clip. It refuses a file that another
 manifest, version, commit or thread count made. The commit ends in `-dirty` when the code
-differs from it.
+differs from it. A run from such a tree cannot be continued, and no table takes it.
 
 | Option | Effect |
 | :--- | :--- |
@@ -61,8 +61,10 @@ Compare two engines under one condition, for example to choose a default:
 python -m benchmarks.results compare A.jsonl B.jsonl
 ```
 
-It gives the difference of the two engines, clip by clip, with its own interval. Do not
-compare two engines by their intervals against `input`.
+It gives the difference of the two engines, clip by clip, with its own interval. Both means
+are over the clips that the two engines scored. "No difference shown" marks an interval that
+holds zero. Both runs must be whole, with one manifest, metrics version and thread count. Do
+not compare two engines by their intervals against `input`.
 
 `pytest -m benchmark` scores the first clips of the default engines again and compares them
 with the published rows. It skips while no result is published.
@@ -79,7 +81,8 @@ with the published rows. It skips while no result is published.
 | `sep0db` | `vctk_pairs` | two speakers at equal power | separation |
 
 - The room of `restore` is synthetic. Its direct-to-reverberant ratio is from 0 to 10 dB,
-  chosen by the seed for each clip.
+  chosen by the seed for each clip. The ratio counts one sample as the direct sound. With the
+  usual window of 2.5 ms, the ratio is 0.5 dB higher at the median (0.3 to 0.9 dB).
 - The SNR is over the whole clip, not over active speech.
 - The noise of an `snr` condition is the residual of the clip: noisy minus clean, scaled to the SNR.
 - The `sr` conditions use the resampler of the package. It is at about -15 dB just above the new
@@ -119,8 +122,8 @@ read the mean and not the difference.
 - SIGMOS gets 48 kHz audio. Under `restore`, the other metrics get 16 kHz audio.
 - LSD and mel-L1 grow with a difference of level, so the output first gets the RMS level of
   the reference. The other metrics get the output as it is.
-- An output whose length differs from the reference by more than 1 % has no score for that
-  clip.
+- An output whose length differs from the reference by more than 1 % and more than 50 ms has
+  no score for that clip.
 
 Speaker similarity is `speechonnxmetrics.speaker.speaker_similarity`. It uses the model
 `wespeaker-resnet34` (`Wespeaker/wespeaker-voxceleb-resnet34-LM`, CC BY 4.0).
@@ -134,10 +137,14 @@ Speaker similarity is `speechonnxmetrics.speaker.speaker_similarity`. It uses th
   failure is below the table. A failed clip is not in the mean.
 - **Delay ms** is the median delay of the output against the reference, from the peak of their
   cross-correlation. It is not corrected, so a metric against the reference sees a late
-  output. A `*` marks a median above 1 ms. A generative engine can give a peak that does not
-  show a delay.
-- A table takes runs of the whole manifest only, with the metrics version and thread count
-  of `input`. `render` names each file that it leaves out.
+  output. A `*` marks a median above 1 ms. A clip counts only when the normalised correlation
+  at the peak is 0.4 or more. With fewer than half of the clips, the table shows `—`.
+  The limit is a choice of this benchmark, from a synthetic check: a signal with the
+  magnitudes of the reference and random phase stays below it, and a late copy in noise at
+  -5 dB SNR stays above it.
+- A table takes runs of the whole committed manifest only, from an unchanged tree, with the
+  metrics version and thread count of `input`. `render` names each file that it leaves out.
+- An engine with failed clips comes after the complete engines.
 - **Median RTF** is processing time divided by input duration. Speed and memory come from the
   clips of one CPU, which the table names.
 - **Load s** is the time to build the engine and to make its model sessions. It holds no

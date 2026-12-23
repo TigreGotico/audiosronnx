@@ -2,9 +2,10 @@
 
 Every metric gives a score or a reason: a metric that fails, or gives a value that is not
 finite, has ``None`` in ``scores`` and its message in ``errors``. An output whose length is
-more than 1 % off the reference has no score at all.
+off the reference by more than the larger of 1 % and 50 ms has no score at all.
 
-The output is not moved in time. Its delay against the reference is measured and stored.
+The output is not moved in time. Its delay against the reference, the correlation that gives
+the delay and the difference in length are stored.
 """
 from __future__ import annotations
 
@@ -75,25 +76,32 @@ def _metrics(audio: np.ndarray, names, sr: int, ref: Optional[np.ndarray] = None
     return scores, errors
 
 
+#: what ``score`` measures beside the scores; all None for a clip with no output
+NO_FACTS = dict.fromkeys(("delay_ms", "correlation", "length_ms"))
+
+
 def _length_error(audio: np.ndarray, sr: int, ref: np.ndarray, ref_sr: int) -> Optional[str]:
     got, want = len(audio) / sr, len(ref) / ref_sr
-    if abs(got - want) > 0.01 * want:
+    if abs(got - want) > max(0.01 * want, 0.05):
         return f"length: the output holds {got:.3f} s and the reference {want:.3f} s"
     return None
 
 
-def _delay_ms(output: np.ndarray, ref: np.ndarray, rate: int) -> Optional[float]:
-    """The lag of the strongest cross-correlation, up to 500 ms; positive when the output is late."""
+def _delay_ms(output: np.ndarray, ref: np.ndarray, rate: int) -> tuple[Optional[float], Optional[float]]:
+    """The lag of the strongest cross-correlation, up to 500 ms, positive when the output is
+    late; and that correlation, normalised to 1 for a copy."""
     if not output.any() or not ref.any():
-        return None
+        return None, None
     size = 1 << (len(output) + len(ref)).bit_length()
     correlation = np.fft.irfft(np.fft.rfft(output, size) * np.conj(np.fft.rfft(ref, size)), size)
     reach = min(rate // 2, len(output) - 1, len(ref) - 1)
     lags = np.arange(-reach, reach + 1)
-    return round(float(lags[np.argmax(np.abs(correlation[lags]))]) * 1000 / rate, 3)
+    lag = lags[np.argmax(np.abs(correlation[lags]))]
+    peak = abs(float(correlation[lag])) / float(np.linalg.norm(output) * np.linalg.norm(ref))
+    return round(float(lag) * 1000 / rate, 3), round(peak, 3)
 
 
-def _separation(outputs, out_sr, refs, ref_sr, mixture, mixture_sr) -> tuple[dict, dict, Optional[float]]:
+def _separation(outputs, out_sr, refs, ref_sr, mixture, mixture_sr) -> tuple[dict, dict, dict]:
     """SI-SDR improvement over the mixture and ESTOI, for the best order of the outputs."""
     rate = 16000
     refs = [_at(r, ref_sr, rate) for r in refs]
@@ -115,26 +123,32 @@ def _separation(outputs, out_sr, refs, ref_sr, mixture, mixture_sr) -> tuple[dic
         gains = [table[i][j] - against(mixture, refs[j], "si_sdr") for j, i in enumerate(order)]
         scores["si_sdri"] = float(np.mean(gains))
     except ValueError as exc:
-        return scores, {"si_sdri": str(exc), "estoi": str(exc)}, None
+        return scores, {"si_sdri": str(exc), "estoi": str(exc)}, {}
     try:
         scores["estoi"] = float(np.mean([against(outputs[i], refs[j], "estoi") for j, i in enumerate(order)]))
     except ValueError as exc:
         errors["estoi"] = str(exc)
-    delays = [_delay_ms(outputs[i], refs[j], rate) for j, i in enumerate(order)]
-    delays = [d for d in delays if d is not None]
-    return scores, errors, float(np.median(delays)) if delays else None
+    found = [_delay_ms(outputs[i], refs[j], rate) for j, i in enumerate(order)]
+    found = [pair for pair in found if pair[0] is not None]
+    if not found:
+        return scores, errors, {}
+    delay, correlation = np.median(found, axis=0)
+    return scores, errors, {"delay_ms": float(delay), "correlation": float(correlation)}
 
 
 def score(condition: str, outputs: list[np.ndarray], out_sr: int, refs: list[np.ndarray], ref_sr: int,
-          mixture: np.ndarray, mixture_sr: int) -> tuple[dict, dict, Optional[float]]:
-    """``(scores, errors, delay_ms)`` of one output; ``mixture`` is what the engine got."""
+          mixture: np.ndarray, mixture_sr: int) -> tuple[dict, dict, dict]:
+    """``(scores, errors, facts)`` of one output; ``mixture`` is what the engine got."""
+    length_ms = round(1000 * max((len(o) / out_sr - len(refs[0]) / ref_sr for o in outputs), key=abs), 3)
+    facts = {**NO_FACTS, "length_ms": length_ms}
     for output in outputs:
         reason = _length_error(output, out_sr, refs[0], ref_sr)
         if reason:
-            return dict.fromkeys(keys(condition)), dict.fromkeys(keys(condition), reason), None
+            return dict.fromkeys(keys(condition)), dict.fromkeys(keys(condition), reason), facts
     name = _plan(condition)
     if name == "separate":
-        return _separation(outputs, out_sr, refs, ref_sr, mixture, mixture_sr)
+        scores, errors, found = _separation(outputs, out_sr, refs, ref_sr, mixture, mixture_sr)
+        return scores, errors, {**facts, **found}
     plan = PLANS[name]
     output, ref = outputs[0], refs[0]
     scores, errors = {}, {}
@@ -161,4 +175,5 @@ def score(condition: str, outputs: list[np.ndarray], out_sr: int, refs: list[np.
     except Exception as exc:  # noqa: BLE001 - recorded, not hidden
         scores["speaker_similarity"] = None
         errors["speaker_similarity"] = f"{type(exc).__name__}: {exc}"[:200]
-    return scores, errors, _delay_ms(_at(output, out_sr, ref_sr), ref, ref_sr)
+    facts["delay_ms"], facts["correlation"] = _delay_ms(_at(output, out_sr, ref_sr), ref, ref_sr)
+    return scores, errors, facts
