@@ -111,3 +111,53 @@ def test_the_output_of_another_rate_is_aligned_with_the_resampled_input(pass_thr
     assert rate == 48000 and out.shape == expected.shape
     assert np.max(np.abs(out - expected)) < 1e-5
 
+
+class _Tap:
+    """``libdf.DF`` that keeps the spectrum it is asked to synthesise."""
+
+    def __init__(self, df):
+        self.analysis, self._synthesis = df.analysis, df.synthesis
+
+    def synthesis(self, spec):
+        self.spec = np.array(spec)
+        return self._synthesis(spec)
+
+
+@pytest.mark.xfail(strict=True, reason="the deep filter runs on the masked spectrum")
+def test_the_deep_filter_reads_the_noisy_spectrum(pass_through):
+    """Random gains and taps: with unit gains the masked and the noisy spectrum are equal.
+
+    The expected spectrum follows ``forward`` of upstream ``df/deepfilternet3.py``, summed
+    here over frame, bin and tap: the low 96 bins are the filter of the noisy spectrum at
+    frames ``t-2 .. t+2``, and the bins above are the noisy spectrum times the band gain.
+    """
+    import libdf
+
+    x = _noise(4800)
+    stft = libdf.DF(sr=48000, fft_size=960, hop_size=480, nb_bands=32, min_nb_erb_freqs=2)
+    noisy = stft.analysis(np.pad(x, (0, 960))[None])[0]
+    frames, bins = noisy.shape
+    rng = np.random.default_rng(1)
+    gains = rng.uniform(0.0, 1.0, (1, 1, frames, 32)).astype(np.float32)
+    taps = rng.uniform(-0.5, 0.5, (1, frames, 96, 5, 2)).astype(np.float32)
+
+    expected = np.zeros((frames, bins), dtype=np.complex128)
+    for t in range(frames):
+        band_of_bin = [b for b, width in enumerate(stft.erb_widths()) for _ in range(width)]
+        for f in range(bins):
+            if f >= 96:
+                expected[t, f] = noisy[t, f] * gains[0, 0, t, band_of_bin[f]]
+                continue
+            for tap in range(5):
+                if 0 <= t - 2 + tap < frames:
+                    weight = complex(taps[0, t, f, tap, 0], taps[0, t, f, tap, 1])
+                    expected[t, f] += weight * noisy[t - 2 + tap, f]
+
+    pass_through._df = _Tap(pass_through._df)
+    pass_through._erb_dec = _Graph(lambda feeds: [gains])
+    pass_through._df_dec = _Graph(lambda feeds: [taps.reshape(1, frames, 960)])
+    pass_through.denoise(x, sample_rate=48000)
+    got = pass_through._df.spec[0]
+    assert np.allclose(got[:8], expected[:8], rtol=1e-5, atol=1e-7)  # frames clear of the end
+    assert got.shape == expected.shape and np.allclose(got, expected, rtol=1e-5, atol=1e-7)
+
