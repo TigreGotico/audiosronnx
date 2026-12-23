@@ -20,12 +20,13 @@ it restores is invented, not recovered.
 
 Against upstream
 ----------------
-The output of the vocoder is about half of the STFT window late against its input, so this
-adapter drops its first 1024 samples. Upstream drops half of the excess length, 1323
-samples for a full window, which puts its output about 7 ms early. As upstream does, the
-adapter floors the STFT magnitude at 1e-4 and divides an output over full scale by its
-peak, one time for the whole clip. A clip shorter than the window is padded with zeros,
-which upstream does not do.
+The delay is that of a vocoder made for frames without centring: the centre of such a
+frame lies half of the window, 1024 samples, after its start, and the frames here are
+centred. So this adapter drops the first 1024 samples of the vocoder output. Upstream
+drops half of the excess length, 882 to 1323 samples by the clip length, so its output
+starts at a different place for different lengths. A fixed cut does not. As upstream
+does, the adapter floors the STFT magnitude at 1e-4. A clip shorter than the window is
+padded with zeros, which upstream does not do.
 
 Fixed window
 ------------
@@ -160,7 +161,7 @@ class VoiceFixerAdapter(Denoiser):
             out = self._restore_window(x)
             result = np.zeros(n_out, dtype=np.float32)
             result[:min(n_out, out.size)] = out[:n_out]
-            return _within_full_scale(result)
+            return result
 
         stride = _WINDOW_SAMPLES - _OVERLAP_FRAMES * _HOP
         acc = np.zeros(n_out, dtype=np.float64)
@@ -181,13 +182,8 @@ class VoiceFixerAdapter(Denoiser):
             weight[start:start + restored.size] += envelope
             start += stride
 
-        return _within_full_scale(np.ascontiguousarray(
-            acc / np.where(weight > 1e-8, weight, 1.0), dtype=np.float32))
-
-
-def _within_full_scale(wave: np.ndarray) -> np.ndarray:
-    """Divide by the peak when it is over 1, as upstream does."""
-    return wave / max(1.0, float(np.abs(wave).max()))
+        return np.ascontiguousarray(
+            acc / np.where(weight > 1e-8, weight, 1.0), dtype=np.float32)
 
 
 register_engine(EngineEntry(

@@ -1,4 +1,4 @@
-"""voicefixer against what upstream VoiceFixer gives: front end, output level, alignment.
+"""voicefixer against what upstream VoiceFixer gives: front end and alignment.
 
 ``fixtures/generate_voicefixer_reference.py`` writes the reference from the upstream code.
 """
@@ -43,37 +43,8 @@ def test_front_end_gives_the_mel_that_upstream_gives_its_network():
                                as_the_network_reads_it(REFERENCE["mel"]), atol=2e-3)
 
 
-def _fake(monkeypatch, gains):
-    """An engine whose n-th window comes back ``gains[n]`` times as loud."""
-    engine = VoiceFixerAdapter()
-    left = list(gains)
-    monkeypatch.setattr(engine, "_ensure_models", lambda: None)
-    monkeypatch.setattr(engine, "_restore_window", lambda chunk: chunk * left.pop(0))
-    return engine
-
-
 def _tone(seconds, level):
     return (level * np.sin(2 * np.pi * 100 * np.arange(int(seconds * _SR)) / _SR)).astype(np.float32)
-
-
-@pytest.mark.parametrize("seconds, gains", [(1, [2.0]), (7, [2.0, 2.0])])
-def test_output_over_full_scale_is_divided_by_its_peak(monkeypatch, seconds, gains):
-    x = _tone(seconds, 0.8)
-    out, _ = _fake(monkeypatch, gains).denoise(x, _SR)
-    np.testing.assert_allclose(out, x / np.abs(x).max(), atol=1e-6)
-
-
-def test_the_whole_clip_is_scaled_once(monkeypatch):
-    x = _tone(7, 0.5)
-    out, _ = _fake(monkeypatch, [1.0, 4.0]).denoise(x, _SR)
-    # only the first window holds the first second, and it takes the factor of the second
-    np.testing.assert_allclose(out[:_SR], x[:_SR] / (4.0 * np.abs(x).max()), atol=1e-6)
-
-
-def test_output_under_full_scale_is_left_as_it_is(monkeypatch):
-    x = _tone(1, 0.4)
-    out, _ = _fake(monkeypatch, [2.0]).denoise(x, _SR)
-    np.testing.assert_allclose(out, 2.0 * x, atol=1e-6)
 
 
 def test_the_first_1024_samples_of_the_vocoder_are_dropped():
