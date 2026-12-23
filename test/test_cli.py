@@ -89,3 +89,20 @@ def test_unknown_model_is_an_argparse_error(capsys, command, message):
         main(command)
     assert exit_info.value.code == 2
     assert f"error: {message}" in capsys.readouterr().err
+
+
+@pytest.mark.xfail(strict=True, reason="get_engine raises KeyError through main")
+@pytest.mark.parametrize("command, known, other", [
+    ("upscale", "lavasr", "gtcrn"),
+    ("upscale-dir", "novasr", "mossformer2ss"),
+    ("denoise", "gtcrn", "lavasr"),
+    ("denoise-dir", "voicefixer", "mossformer2ss"),
+])
+def test_unknown_engine_is_an_argparse_error(capsys, command, known, other):
+    with pytest.raises(SystemExit) as exit_info:
+        main([command, "in", "out", "--engine", "bogus"])
+    assert exit_info.value.code == 2
+    error = capsys.readouterr().err.split("error:")[1]
+    assert "bogus" in error and known in error
+    assert other not in error
+
