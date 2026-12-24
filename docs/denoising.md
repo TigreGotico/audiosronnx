@@ -63,6 +63,8 @@ waveform away from the reference.
 
 _**Provisional — full run pending.** Smoke subset only._ Scored with `speechonnxmetrics`; dataset `JacobLinCool/VoiceBank-DEMAND-16k`, rev `4497db342d`, seed 1234, 4 files, 2026-07-23.
 
+**Old result:** a smoke run of 4 files with an older harness. The metrics version is not recorded, and the DNSMOS values are not comparable with current scores.
+
 | Engine | DNSMOS | SIG | SI-SDR | STOI | Spk-sim | RTF | Size | License |
 |---|---|---|---|---|---|---|---|---|
 | **dpdfnet** — SOTA (measured) | 3.398 | 3.589 | 20.374 | 0.933 | 0.936 | 1.530× | 10.5 MB | Apache-2.0 |
@@ -78,6 +80,8 @@ band loss together) on VCTK clips:
 <!-- benchmark:enhance:start -->
 
 _**Provisional — full run pending.** Smoke subset only._ Scored with `speechonnxmetrics`; dataset `sanchit-gandhi/vctk`, rev `73ef4ee7d4`, seed 1234, 2 files, 2026-07-23.
+
+**Old result:** a smoke run of 2 files with an older harness. The metrics version is not recorded, and the DNSMOS and SigMOS values are not comparable with current scores.
 
 | Engine | DNSMOS | SIGMOS | STOI | MCD↓ | Spk-sim | RTF | Size | License |
 |---|---|---|---|---|---|---|---|---|
