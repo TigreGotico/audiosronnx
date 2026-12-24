@@ -11,7 +11,7 @@ the reference PyTorch inference (log-spectral distance).
 Requires torch and the ``AP-BWE`` package (models/, env, utils) on the path.
 
 Usage:
-    python export_apbwe.py --config config_16kto48k.json --checkpoint g_16kto48k \
+    python export_apbwe.py --config config_12kto48k.json --checkpoint g_12kto48k \
         --output-dir ./out/apbwe
 """
 from __future__ import annotations
@@ -33,7 +33,7 @@ def export(config_file: str, checkpoint_file: str, output_dir: Path):
         h = AttrDict(json.load(f))
 
     model = APNet_BWE_Model(h)
-    state = torch.load(checkpoint_file, map_location="cpu")
+    state = torch.load(checkpoint_file, map_location="cpu", weights_only=True)
     model.load_state_dict(state["generator"])
     model.eval()
 

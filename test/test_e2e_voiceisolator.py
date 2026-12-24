@@ -51,11 +51,11 @@ def test_unknown_model_rejected():
 
 
 def test_engine_states_its_license():
-    """Upstream publishes no license text; the registry must not claim a permissive one."""
+    """The publisher's model cards declare ``license: apache-2.0``."""
     from audiosronnx import get_engine
 
     entry = get_engine("voiceisolator")
-    assert entry.license.startswith("other")
+    assert entry.license == "Apache-2.0"
     assert entry.kind == "denoise"
     assert entry.input_sample_rate == entry.output_sample_rate == _SR
 

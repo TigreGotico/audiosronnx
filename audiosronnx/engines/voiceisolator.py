@@ -38,16 +38,15 @@ as well, takes a fixed 50 frames (0.5 s) per step, and is about 2.2 GB.
 ONNX artifact: ``OpenVoiceOS-Model-Exports/voiceisolator``, the CPU graphs unchanged and the
 555 M exports.
 
-**License:** the upstream model card declares ``license: other`` and publishes no license
-text. The terms of the upstream repositories apply.
+**License:** the upstream model cards declare Apache-2.0.
 
 The numpy side reproduces upstream's reference runtime (``voice_isolator/onnx_stream.py`` in
 the model repository) without its voicebot greeting mode.
 
 Reference
 ---------
-- https://huggingface.co/Scicom-intl/voice-isolator-cpu  (license: other)
-- https://huggingface.co/Scicom-intl/voice-isolator  (license: other)
+- https://huggingface.co/Scicom-intl/voice-isolator-cpu  (Apache-2.0)
+- https://huggingface.co/Scicom-intl/voice-isolator  (Apache-2.0)
 - https://arxiv.org/abs/2610.35272
 """
 from __future__ import annotations
@@ -534,11 +533,11 @@ register_engine(EngineEntry(
         "22 M-param CPU distillation; live enrollment from the loudest 3 s or from a clip; "
         "'agent' models add a presence gate; int8 export; 'large' = the 555 M GPU release. "
         "ONNX from OpenVoiceOS-Model-Exports/voiceisolator (Zolkepli, arXiv:2610.35272; "
-        "license: other)"
+        "Apache-2.0)"
     ),
     input_sample_rate=_SR,
     output_sample_rate=_SR,
-    license="other (no license text published upstream)",
+    license="Apache-2.0",
     extras="",
     kind="denoise",
 ))

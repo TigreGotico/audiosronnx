@@ -35,9 +35,9 @@ loaded as a denoiser by accident.
 | [metadenoiser](#metadenoiser) | 16 kHz | **CC-BY-NC-4.0** | time-domain Demucs; non-commercial weights |
 | [mossformergan](#mossformergan) | 16 kHz | Apache-2.0 | MossFormer metric-GAN |
 | [voicefixer](#voicefixer) | 44.1 kHz | MIT | general *restoration*, not denoising alone |
-| [voiceisolator](#voiceisolator) | 16 kHz | **other** | keeps one speaker, removes other voices; streaming |
+| [voiceisolator](#voiceisolator) | 16 kHz | Apache-2.0 | keeps one speaker, removes other voices; streaming |
 | [inworld](#inworld) | **48 kHz** | Apache-2.0 | keeps the main speaker; attention and Mamba; heavy |
-| [unipase](#unipase) | 16 kHz | MIT | *universal enhancement*: noise + reverb, generative WavLM |
+| [unipase](#unipase) | 16 kHz | Apache-2.0 | *universal enhancement*: noise + reverb, generative WavLM |
 | [deepfilternet](#deepfilternet) | 48 kHz | MIT | needs the `deepfilternet` extra |
 
 The board below gives the measured size of each engine it scores.
@@ -111,8 +111,8 @@ Engines are kept even when something else beats them, so a result can be reprodu
 architecture compared. `cmgan` stays because a conformer metric-GAN is a distinct thing to
 be able to run.
 
-**Licensing is yours to judge.** `metadenoiser` is CC-BY-NC-4.0. `voiceisolator` declares
-"other" upstream and publishes no license text. Everything else here is MIT or Apache-2.0. The restriction covers the weights, not audio processed with them.
+**Licensing is yours to judge.** `metadenoiser` is CC-BY-NC-4.0. Everything else here is MIT
+or Apache-2.0. The restriction covers the weights, not audio processed with them.
 `audiosronnx list` reports the license of every engine.
 
 ## Choosing
@@ -356,8 +356,8 @@ load_denoise("metadenoiser", model="master64") # same size as dns64, larger trai
 ```
 
 **Its weights are CC-BY-NC-4.0**: research and non-commercial use only. That covers the
-model, not audio processed with it. `voiceisolator` declares "other" upstream, and every
-other denoiser here is MIT or Apache-2.0, so choose this one deliberately.
+model, not audio processed with it. Every other denoiser here is MIT or Apache-2.0, so choose
+this one deliberately.
 
 The graph divides by the standard deviation of all that it reads. For a clip shorter than the window, the adapter
 adds zeros and then a tone at the Nyquist rate that keeps the deviation of the clip. With `dns48`, on clips of 0.5,
@@ -429,8 +429,7 @@ voices is its job. On a 0 dB mix of a fullband voice and a telephone-band
 voice, it kept the fullband voice even when enrolled on the telephone-band one. The
 enrollment still moved the result toward the enrolled voice.
 
-**License:** the upstream model card declares `license: other` and publishes no license
-text. The terms of the upstream repositories apply. The graphs download from
+**License:** the upstream model cards declare Apache-2.0. The graphs download from
 `OpenVoiceOS-Model-Exports/voiceisolator`.
 
 ## inworld
@@ -452,7 +451,7 @@ load_denoise("inworld")
 | Rate | 48 kHz | 16 kHz |
 | Speaker it keeps | the main speaker of the recording | the enrolled speaker |
 | Streaming | no: it reads 8 s windows | yes, with 10 ms of delay |
-| License | Apache-2.0 | "other", with no license text |
+| License | Apache-2.0 | Apache-2.0 |
 
 A clip of 8 s or less is a single pass. A longer clip runs in 8 s windows with 2 s linear
 crossfades, and the last window ends at the end of the clip, as upstream does. The STFT and

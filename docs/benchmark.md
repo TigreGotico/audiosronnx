@@ -53,7 +53,7 @@ differs from it. A run from such a tree cannot be continued, and no table takes 
 | :--- | :--- |
 | `--limit N` | score the first N clips of the manifest |
 | `--kind K...` | every engine of the kinds, and `input` |
-| `--skip-nc` | leave out engines with non-commercial weights; an engine with an unknown licence, `voiceisolator`, stays |
+| `--skip-nc` | leave out engines with non-commercial weights |
 | `--threads N` | engine threads, BLAS threads and CPU cores (default 4) |
 | `--retry-failed` | score the clips with an error again |
 | `--part i/n` | score every n-th clip, from the i-th |

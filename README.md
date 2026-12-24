@@ -64,7 +64,7 @@ Runtime dependencies are `numpy`, `onnxruntime`, `scipy`, `soundfile` and `huggi
 
 `sidon`, `callenhancer`, `flowhigh`, `voicefixer` and `unipase` are generative. They make the speech again instead of filtering it, so the detail they add is invented, not recovered.
 
-The weights of `callenhancer` and `metadenoiser` (all its variants, `master64` included) are CC-BY-NC-4.0, and `voiceisolator` declares "other" upstream. All other weights are MIT or Apache-2.0. `audiosronnx list` shows the licence of each engine.
+The weights of `callenhancer` and `metadenoiser` (all its variants, `master64` included) are CC-BY-NC-4.0. All other weights are MIT or Apache-2.0. `audiosronnx list` shows the licence of each engine.
 
 ## Documentation
 
