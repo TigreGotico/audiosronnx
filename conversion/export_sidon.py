@@ -112,6 +112,7 @@ def _parity(path: Path, feeds: dict, torch_call) -> float:
     err = float(np.abs(ref[..., :n] - got[..., :n]).max())
     print(f"{path.name}  {path.stat().st_size / 1e6:.1f} MB  parity max abs err={err:.2e} "
           f"{'PASS' if err < 1e-3 else 'FAIL'}")
+    assert err < 1e-3, f"{path.name} does not match torch"
     return err
 
 
@@ -145,6 +146,7 @@ def _mel_parity() -> float:
     n = min(ref.shape[0], got.shape[0])
     err = float(np.abs(ref[:n] - got[:n]).max())
     print(f"mel front-end parity max abs err={err:.2e} {'PASS' if err < 1e-4 else 'FAIL'}")
+    assert err < 1e-4, "the mel front-end does not match transformers"
     return err
 
 

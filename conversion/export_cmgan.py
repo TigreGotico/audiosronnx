@@ -68,8 +68,9 @@ def main() -> None:
         with torch.no_grad():
             real, imag = net(x)
             got = wrapped(x)
-        err = max(float((real - got[:, :1]).abs().max()), float((imag - got[:, 1:]).abs().max()))
+        err = float(np.max([(real - got[:, :1]).abs().max(), (imag - got[:, 1:]).abs().max()]))
         print(f"atan2 rewrite parity T={frames}: max abs err={err:.2e}")
+        assert np.isfinite(err), "the atan2 rewrite error is not finite"
 
     path = a.output_dir / "cmgan.onnx"
     torch.onnx.export(
@@ -90,6 +91,7 @@ def main() -> None:
         err = float(np.abs(ref - sess.run(None, {"spec": x})[0]).max())
         print(f"onnx parity T={frames}: max abs err={err:.2e} "
               f"{'PASS' if err < 1e-3 else 'FAIL'}")
+        assert err < 1e-3, "the graph does not match torch"
 
 
 if __name__ == "__main__":
