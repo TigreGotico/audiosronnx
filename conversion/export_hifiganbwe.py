@@ -84,6 +84,7 @@ def export(model_pt: str, output_dir: Path):
     mb = path.stat().st_size / 1e6
     print(f"hifiganbwe_wavenet.onnx {mb:.2f} MB  end-to-end parity max abs err={err:.2e} "
           f"{'PASS' if err < 5e-3 else 'FAIL'}")
+    assert err < 5e-3, "the pipeline does not match torch"
     return err
 
 

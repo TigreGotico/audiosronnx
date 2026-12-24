@@ -64,6 +64,7 @@ def export(output_dir: Path):
     mb = path.stat().st_size / 1e6
     print(f"novasr.onnx  {mb:.3f} MB  in {dummy.shape} -> out {out.shape}")
     print(f"parity max abs error = {err:.2e}  {'PASS' if err < 1e-3 else 'FAIL'}")
+    assert err < 1e-3, "the graph does not match torch"
     return err
 
 

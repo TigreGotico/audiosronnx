@@ -71,12 +71,13 @@ def export(config_file: str, checkpoint_file: str, output_dir: Path):
     with torch.no_grad():
         r_amp, r_pha = wrap(dummy_amp, dummy_pha)
     o_amp, o_pha = sess.run(None, {"log_amp": dummy_amp.numpy(), "pha": dummy_pha.numpy()})
-    err = max(float(np.abs(r_amp.numpy() - o_amp).max()),
-              float(np.abs(r_pha.numpy() - o_pha).max()))
+    err = float(np.max([np.abs(r_amp.numpy() - o_amp).max(),
+                        np.abs(r_pha.numpy() - o_pha).max()]))
     mb = path.stat().st_size / 1e6
     print(f"apbwe.onnx {mb:.2f} MB  n_fft={h.n_fft} hop={h.hop_size} win={h.win_size} "
           f"lr={h.lr_sampling_rate} hr={h.hr_sampling_rate}")
     print(f"graph parity max abs err={err:.2e} {'PASS' if err < 1e-3 else 'FAIL'}")
+    assert err < 1e-3, "the graph does not match torch"
     return err
 
 

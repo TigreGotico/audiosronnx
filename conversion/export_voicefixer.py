@@ -131,6 +131,7 @@ def main() -> None:
     rel = float(np.abs(ref - got).max() / max(float(np.abs(ref).max()), 1e-9))
     corr = float(np.corrcoef(ref.ravel(), got.ravel())[0, 1])
     print(f"analysis parity: rel={rel:.2e} corr={corr:.8f} {'PASS' if corr > 0.9999 else 'FAIL'}")
+    assert corr > 0.9999, "the analysis graph does not match torch"
 
     with torch.no_grad():
         rw = vocoder(torch.from_numpy(got)).numpy().reshape(-1)
@@ -139,6 +140,7 @@ def main() -> None:
     vcorr = float(np.corrcoef(rw[:n], gw[:n])[0, 1])
     print(f"vocoder parity: max abs err={np.abs(rw[:n] - gw[:n]).max():.2e} corr={vcorr:.8f} "
           f"{'PASS' if vcorr > 0.9999 else 'FAIL'}")
+    assert vcorr > 0.9999, "the vocoder graph does not match torch"
 
 
 if __name__ == "__main__":
