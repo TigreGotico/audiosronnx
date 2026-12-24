@@ -57,6 +57,7 @@ def _sweep(session, torch_fn, feeds_fn, lengths, label) -> None:
         got = session.run(None, {k: v for k, v in feeds.items()})[0]
         err = float(np.abs(ref - got).max())
         print(f"{label} T={n}: max abs err={err:.2e} {'PASS' if err < 1e-3 else 'FAIL'}")
+        assert err < 1e-3, f"{label} does not match torch"
 
 
 def main() -> None:
@@ -88,6 +89,7 @@ def main() -> None:
         with torch.no_grad():
             err = float((reference(mel) - voc(mel)).abs().max())
         print(f"static-kernel parity T={n}: max abs err={err:.2e}")
+        assert np.isfinite(err), "the static-kernel error is not finite"
 
     voc_path = a.output_dir / "bigvgan.onnx"
     torch.onnx.export(

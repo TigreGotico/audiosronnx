@@ -108,6 +108,7 @@ def main() -> None:
         err = float(np.abs(ref - sess.run(None, {"spec": x})[0]).max())
         print(f"  parity trial {trial}: max abs err={err:.2e} "
               f"{'PASS' if err < 1e-3 else 'FAIL'}")
+        assert err < 1e-3, "the graph does not match torch"
 
 
 if __name__ == "__main__":

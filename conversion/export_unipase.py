@@ -381,6 +381,7 @@ def main() -> None:
     err = float(np.abs(twav[:n] - owav[:n]).max())
     print(f"end-to-end parity: corr={corr:.8f} max abs err={err:.2e} "
           f"{'PASS' if corr > 0.9999 else 'FAIL'}")
+    assert corr > 0.9999, "the graphs do not match torch"
     print(f"CPU latency for 8 s output: {dt:.2f} s  ({8.0 / dt:.1f}x realtime)")
 
     def _corr_vs_fp32(enc_path, voc_path):
@@ -394,6 +395,7 @@ def main() -> None:
         v16 = build_fp16(v_path, a.output_dir / "vocoder.fp16.onnx", lambda n: False)  # norms fp32 only
         c = _corr_vs_fp32(ea16, v16)
         print(f"fp16 end-to-end parity vs fp32: corr={c:.6f} {'PASS' if c > 0.999 else 'FAIL'}")
+        assert c > 0.999, "the fp16 graphs do not match fp32"
 
     # ---- optional int8 sensitivity sweep (documents why no int8 encoder ships) ----
     if a.sweep:

@@ -86,7 +86,7 @@ def _parity(path, module, dummy, in_name):
     outs = sess.run(None, {in_name: dummy.numpy()})
     refs = ref if isinstance(ref, tuple) else (ref,)
     errors = [(float(np.max(np.abs(r.numpy() - o))), float(np.max(np.abs(r.numpy())))) for r, o in zip(refs, outs)]
-    return max(e / peak for e, peak in errors), max(e for e, _ in errors)
+    return float(np.max([e / peak for e, peak in errors])), float(np.max([e for e, _ in errors]))
 
 
 def export_all(output_dir: Path, model_path: str | None = None):
@@ -124,9 +124,9 @@ def export_all(output_dir: Path, model_path: str | None = None):
     _export(dn, dn_dummy, output_dir / "denoiser_core.onnx", ["spec_ri"], ["enhanced_ri"],
             {"spec_ri": {2: "frames"}, "enhanced_ri": {2: "frames"}})
     # one frame, one more than the traced length, and 30 s
-    report["denoiser_core"] = max(
-        _parity(output_dir / "denoiser_core.onnx", dn, torch.randn(1, 2, frames, 257), "spec_ri")
-        for frames in (1, 64, 1876))
+    report["denoiser_core"] = tuple(np.max(
+        [_parity(output_dir / "denoiser_core.onnx", dn, torch.randn(1, 2, frames, 257), "spec_ri")
+         for frames in (1, 64, 1876)], axis=0))
 
     print("\nParity (max error, ONNX vs PyTorch submodule):")
     for name, (err, absolute) in report.items():
@@ -143,5 +143,4 @@ if __name__ == "__main__":
     ap.add_argument("--model-path", default=None, help="local staged model dir")
     args = ap.parse_args()
     report = export_all(args.output_dir, args.model_path)
-    if max(relative for relative, _ in report.values()) > _LIMIT:
-        raise SystemExit("a graph does not match torch")
+    assert np.max([relative for relative, _ in report.values()]) < _LIMIT, "a graph does not match torch"
