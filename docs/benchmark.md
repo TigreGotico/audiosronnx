@@ -136,6 +136,11 @@ read the mean and not the difference.
   it. The metrics against the reference get 16 kHz audio, or 48 kHz under `sr8k` and `sr16k`.
 - The result files hold every score. A table leaves out DNSMOS P.808, log-F0 RMSE, the SIGMOS
   dimensions other than OVRL, and STOI under `restore`.
+- DNSMOS scores windows of 9.01 s at a step of 1 s, and repeats a shorter clip until it fills one.
+  The benchmark keeps the default windows of `speechonnxmetrics`, which are those of
+  Microsoft's `dnsmos_local.py`, as published DNSMOS figures use them. That script skips the
+  windows that start at 7 s to 23 s and at 119 s to 122 s, so a clip of 16.01 s or more, after
+  the repetition, has windows that are not scored.
 - LSD and mel-L1 grow with a difference of level, so the output first gets the RMS level of
   the reference. The other metrics get the output as it is.
 - An output whose length differs from the reference by more than 1 % and more than 50 ms has
