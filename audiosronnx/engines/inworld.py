@@ -19,8 +19,9 @@ Windows
 A clip of 8 s or less is a single pass. A longer clip runs in 8 s windows with 2 s linear
 crossfades. The last window ends at the end of the clip, so every window is a full one.
 
-ONNX artifact: ``Younicorn/voice-isolator-ONNX`` (Apache-2.0), a third-party export of the
-upstream weights. ``conversion/check_inworld.py`` compares it with the upstream torch code.
+ONNX artifact: ``OpenVoiceOS-Model-Exports/inworld-voice-isolator-onnx`` (Apache-2.0), made
+by ``conversion/export_inworld.py``. ``conversion/check_inworld.py`` compares it with the
+upstream torch code.
 
 Reference
 ---------
@@ -39,9 +40,9 @@ from audiosronnx._windows import crossfade_windows
 from audiosronnx.base import Denoiser, EngineEntry, register_engine
 from audiosronnx.session import ModelFiles
 
-_HF_REPO = "Younicorn/voice-isolator-ONNX"
-_HF_REVISION: Optional[str] = "c0363c48959ab35b14c8cf72dae3d9e93dfb074d"
-_ONNX = "onnx/model.onnx"
+_HF_REPO = "OpenVoiceOS-Model-Exports/inworld-voice-isolator-onnx"
+_HF_REVISION: Optional[str] = "@@REVISION@@"
+_ONNX = "inworld_voice_isolator_v1.onnx"
 
 _SR = 48000
 _N_FFT = 2048
@@ -128,7 +129,7 @@ register_engine(EngineEntry(
     description=(
         "Inworld Voice Isolator v1: keeps the main speaker, removes noise, music and "
         "background voices. 48 kHz band-split network with attention and Mamba, run in 8 s "
-        "windows. ONNX from Younicorn/voice-isolator-ONNX. (Inworld AI, Apache-2.0)"
+        "windows. ONNX from OpenVoiceOS-Model-Exports/inworld-voice-isolator-onnx. (Inworld AI, Apache-2.0)"
     ),
     input_sample_rate=_SR,
     output_sample_rate=_SR,

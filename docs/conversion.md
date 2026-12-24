@@ -39,7 +39,7 @@ never a runtime dependency.
 | `OpenVoiceOS-Model-Exports/metadenoiser` | `dns64.onnx`, `dns48.onnx`, `master64.onnx` |
 | `OpenVoiceOS-Model-Exports/mpsenet` | `mpsenet_dns.onnx`, `mpsenet.onnx` |
 | `OpenVoiceOS-Model-Exports/voiceisolator` | `step.onnx`, `enroll.onnx`, `config.json` per model: CPU `/`, `int8/`, `agent/`, `agent/int8/`; 555 M `large/`, `large/agent/` (+ `step.onnx.data`) |
-| `Younicorn/voice-isolator-ONNX` (third party) | `onnx/model.onnx`, the `inworld` engine |
+| `OpenVoiceOS-Model-Exports/inworld-voice-isolator-onnx` | `inworld_voice_isolator_v1.onnx` |
 
 The published `spec_head.onnx` clips the magnitude at 1e2; the script and upstream use 1e3.
 
@@ -56,7 +56,8 @@ and `config.json`. `load_denoise("voiceisolator", model_dir=...)` loads a local 
 `conversion/check_voiceisolator.py <dir> <speech.wav>` compares an export with upstream's
 PyTorch streaming step on 14 s of audio, past the point where its 10 s rings wrap.
 
-The `inworld` graph is a third-party export of `inworld/voice-isolator`. This check runs the
+`conversion/export_inworld.py` makes the `inworld` graph from the offline checkpoint of
+`inworld/voice-isolator`. The graph has a free time axis. This check runs the
 upstream package and the engine on the same recordings, and fails when they differ. The
 SI-SDR limit is 70 dB. A recording below 48 kHz has an empty high band, where the network
 reads rounding noise. For such a recording, the script also measures the floor: the SI-SDR
@@ -65,7 +66,8 @@ of 70 dB and the floor minus 3 dB. The check needs `inworld-voice-isolation` and
 of memory:
 
 ```bash
-python conversion/check_inworld.py test/resources/speech16k.wav recording_longer_than_8s.wav
+python conversion/export_inworld.py --out inworld.onnx
+python conversion/check_inworld.py --onnx inworld.onnx test/resources/speech16k.wav recording_longer_than_8s.wav
 ```
 
 The `Export ONNX` workflow (`.github/workflows/export.yml`) runs `export_metadenoiser.py --models master64` or `export_mossformer2ss.py` on a CPU runner. It installs torch 2.9.1 and the upstream package in the job only, and attaches the graph as an artifact. It uploads nothing to the Hub.

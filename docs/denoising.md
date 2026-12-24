@@ -474,9 +474,9 @@ The loss is not predictable from the rate. For a recording at 8 or 16 kHz, use `
 against noise: on the same clips its correlation is 0.998 or more. Use `voiceisolator`
 against other voices.
 
-The graph is a third-party export of the upstream weights and downloads from
-`Younicorn/voice-isolator-ONNX`. `conversion/check_inworld.py` compares the engine with the
-upstream PyTorch pipeline, and the tests compare it with the golden renders that upstream
+The graph downloads from `OpenVoiceOS-Model-Exports/inworld-voice-isolator-onnx`.
+`conversion/export_inworld.py` makes it from the upstream weights.
+`conversion/check_inworld.py` compares the engine with the upstream PyTorch pipeline, and the tests compare it with the golden renders that upstream
 publishes. Upstream's realtime model and Voice Isolator v1.5 are not included.
 
 ## deepfilternet
