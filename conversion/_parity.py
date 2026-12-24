@@ -29,7 +29,7 @@ def compare(ref: np.ndarray, got: np.ndarray) -> dict:
         "ref_peak": float(peak.min()),
         "ref_rms": float(rms.min()),
         "rel_peak": float((err / np.maximum(peak, 1e-12)).max()),
-        "si_sdr_db": min(si_sdr(r, g) for r, g in zip(ref, got)),
+        "si_sdr_db": float(np.min([si_sdr(r, g) for r, g in zip(ref, got)])),  # keeps a NaN
     }
 
 

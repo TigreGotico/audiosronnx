@@ -75,7 +75,7 @@ def render_upstream(checkpoint: str, clips: list) -> list:
             floor = si_sdr(voice, np.asarray(isolator.isolate(ours, 48000)))
             print(f"upstream against itself, resampled audio {error:.1e} apart: {floor:.1f} dB",
                   flush=True)
-            limit = min(limit, floor - FLOOR_MARGIN_DB)
+            limit = float(np.min([limit, floor - FLOOR_MARGIN_DB]))  # keeps a NaN
         out.append((voice, limit))
     return out
 
