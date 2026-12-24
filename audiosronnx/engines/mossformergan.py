@@ -1,0 +1,164 @@
+"""MossFormerGAN denoise adapter: ``mossformergan``.
+
+MossFormerGAN (Alibaba / ClearerVoice-Studio) pairs the MossFormer attention backbone with
+a metric-GAN objective.
+
+Like :mod:`~audiosronnx.engines.cmgan` it predicts a masked magnitude plus an additive
+complex residual, so it corrects phase rather than reusing the noisy phase::
+
+    spec[1, 2, T, 201]  ->  enhanced[1, 2, T, 201]      (real, imag)
+
+Only the generator is exported; the discriminator supplies the training loss.
+
+Fixed window
+------------
+MossFormer's group attention reshapes the sequence into fixed-size groups, and that reshape
+captures the traced length — a dynamic-length graph runs at its trace size and fails
+elsewhere, even with constant folding disabled. The published graph therefore takes a fixed
+**401-frame** window (about 2.5 s at 16 kHz with a 100-sample hop), and this adapter slides
+it with a crossfaded overlap. Upstream's own decode segments long audio for the same reason.
+
+ONNX artifact: ``OpenVoiceOS-Model-Exports/mossformergan`` (Apache-2.0).
+
+Export note
+-----------
+Two operators needed rewriting first, each bit-for-bit equivalent: ``torch.complex`` (no
+ONNX operator) became ``atan2``, and ``torch.eye(dtype=bool)``, which exports to
+``EyeLike(bool)`` and has no onnxruntime kernel, became an arange equality.
+
+Reference
+---------
+- https://github.com/modelscope/ClearerVoice-Studio  (Apache-2.0)
+"""
+from __future__ import annotations
+
+from typing import List, Optional
+
+import numpy as np
+
+from audiosronnx._kaiser import kaiser_resample
+from audiosronnx._stft import hamming_window, istft, stft
+from audiosronnx._windows import crossfade_windows
+from audiosronnx.base import Denoiser, EngineEntry, register_engine
+from audiosronnx.session import ModelFiles
+
+_HF_REPO = "OpenVoiceOS-Model-Exports/mossformergan"
+_HF_REVISION: Optional[str] = "5f471c9d92dda80c0883cc850227fd878b334b08"
+_ONNX = "mossformergan.onnx"
+
+_SR = 16000
+_N_FFT = 400
+_HOP = 100
+_COMPRESS = 0.3
+_FRAMES = 401                 # the window the graph was traced at
+_OVERLAP_FRAMES = 80          # crossfade between windows
+
+
+def _compress(spec: np.ndarray, power: float) -> np.ndarray:
+    """Raise magnitudes to ``power`` while preserving phase."""
+    mag = np.abs(spec) ** power
+    ang = np.angle(spec)
+    return mag * np.cos(ang) + 1j * mag * np.sin(ang)
+
+
+class MossFormerGANAdapter(Denoiser):
+    """MossFormerGAN 16 kHz denoiser, run over a fixed 401-frame window.
+
+    Parameters
+    ----------
+    providers:
+        onnxruntime execution providers (default CPU).
+    cache_dir:
+        Override the model download cache directory.
+    """
+
+    input_sample_rate = _SR
+
+    def __init__(
+        self,
+        *,
+        providers: Optional[List[str]] = None,
+        cache_dir: Optional[str] = None,
+        revision: Optional[str] = None,
+        num_threads: Optional[int] = None,
+        onnx_path: Optional[str] = None,
+        **cfg,
+    ):
+        super().__init__(**cfg)
+        self._files = ModelFiles(
+            _HF_REPO, revision if revision is not None else _HF_REVISION,
+            providers, cache_dir, num_threads)
+        self._onnx_path = onnx_path
+        self._sess = None
+
+    def _ensure_models(self) -> None:
+        with self._files.lock:
+            if self._sess is None:
+                self._sess = self._files.session(_ONNX, self._onnx_path)
+
+    def _run_window(self, block: np.ndarray) -> np.ndarray:
+        """Enhance one ``[2, _FRAMES, F]`` block, zero-padding a short tail."""
+        frames = block.shape[1]
+        if frames < _FRAMES:
+            block = np.pad(block, ((0, 0), (0, _FRAMES - frames), (0, 0)))
+        out = self._sess.run(
+            None, {"spec": np.ascontiguousarray(block[None], dtype=np.float32)})[0]
+        return out[0][:, :frames]                      # [2, frames, F]
+
+    def _denoise_array(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:
+        self._ensure_models()
+        x = np.asarray(audio, dtype=np.float32).reshape(-1)
+        if sample_rate != _SR:
+            x = np.asarray(kaiser_resample(x, sample_rate, _SR), dtype=np.float32)
+        n_out = x.size
+        if n_out == 0:
+            return np.zeros(0, dtype=np.float32)
+
+        x64 = np.asarray(x, dtype=np.float64)
+        energy = float((x64 ** 2).sum())
+        if not np.isfinite(energy) or energy <= 0.0:
+            return np.zeros(n_out, dtype=np.float32)
+        norm = np.sqrt(x64.size / energy)
+        x64 = x64 * norm
+        pad = (-x64.size) % _HOP
+        if pad:
+            x64 = np.concatenate([x64, x64[:pad]])
+
+        window = hamming_window(_N_FFT)
+        spec = stft(x64, n_fft=_N_FFT, hop_size=_HOP, win_size=_N_FFT,
+                    center=True, window=window)                        # [F, T]
+        comp = _compress(spec, _COMPRESS)
+        blocks = np.stack([comp.real, comp.imag]).transpose(0, 2, 1)   # [2, T, F]
+
+        total = blocks.shape[1]
+        acc = np.zeros_like(blocks)
+        weight = np.zeros((1, total, 1), dtype=np.float64)
+        for start, envelope in crossfade_windows(total, _FRAMES, _OVERLAP_FRAMES):
+            block = blocks[:, start:start + _FRAMES]
+            envelope = envelope[None, :block.shape[1], None]
+            acc[:, start:start + block.shape[1]] += self._run_window(block) * envelope
+            weight[:, start:start + block.shape[1]] += envelope
+
+        acc /= np.where(weight > 1e-8, weight, 1.0)
+        est = acc[0].T + 1j * acc[1].T                                  # [F, T]
+        enhanced_spec = _compress(est, 1.0 / _COMPRESS)
+        wav = istft(enhanced_spec, n_fft=_N_FFT, hop_size=_HOP, win_size=_N_FFT,
+                    center=True, length=x64.size, window=window)
+        return np.ascontiguousarray(wav[:n_out] / norm, dtype=np.float32)
+
+
+register_engine(EngineEntry(
+    alias="mossformergan",
+    adapter_class=MossFormerGANAdapter,
+    description=(
+        "MossFormerGAN (ClearerVoice-Studio): MossFormer attention with a metric-GAN "
+        "objective. Masked "
+        "magnitude plus an additive complex residual, run over a fixed 401-frame window. "
+        "ONNX from OpenVoiceOS-Model-Exports/mossformergan. (Alibaba, Apache-2.0)"
+    ),
+    input_sample_rate=_SR,
+    output_sample_rate=_SR,
+    license="Apache-2.0",
+    extras="",
+    kind="denoise",
+))

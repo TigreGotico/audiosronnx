@@ -5,6 +5,7 @@ import os
 
 import numpy as np
 import pytest
+from huggingface_hub.errors import LocalEntryNotFoundError
 
 RESOURCES = os.path.join(os.path.dirname(__file__), "resources")
 SPEECH_16K = os.path.join(RESOURCES, "speech16k.wav")
@@ -35,11 +36,10 @@ def load_engine():
 
 
 def load_engine_or_skip(engine: str, **kwargs):
-    """Load a real engine, downloading weights; skip the test if that is not possible.
+    """Load a real engine, downloading weights; skip the test if the Hub cannot be reached.
 
-    This gates the end-to-end tests: on a machine without network access (or before
-    the ONNX weights are published) the download raises and the test is skipped rather
-    than failing. When weights are present the test runs real ONNX inference.
+    ``huggingface_hub`` raises ``LocalEntryNotFoundError`` for a file that is neither in
+    the cache nor reachable. Every other error fails the test.
     """
     from audiosronnx import load_sr
 
@@ -48,7 +48,5 @@ def load_engine_or_skip(engine: str, **kwargs):
         # force the (lazy) model download / session creation now
         model._ensure_models()
         return model
-    except Exception as exc:  # network / missing-weights only
-        import pytest
-
+    except LocalEntryNotFoundError as exc:
         pytest.skip(f"weights for engine {engine!r} unavailable: {exc}")

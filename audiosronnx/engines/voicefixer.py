@@ -1,0 +1,186 @@
+"""VoiceFixer restoration adapter: ``voicefixer``.
+
+VoiceFixer (Liu et al.) is general speech **restoration** at 44.1 kHz. Where the other
+engines each target one defect, this one is trained to undo noise, reverberation, clipping
+and bandwidth loss *together* — which makes it the engine to reach for when a recording is
+damaged in several ways at once and you do not want to chain three others.
+
+Two graphs, the same shape as :mod:`~audiosronnx.engines.sidon` — a predictor followed by a
+neural vocoder::
+
+    analysis : mel_orig[1, 1, 501, 128]  ->  mel[1, 1, 501, 128]
+    vocoder  : mel[1, 1, 501, 128]       ->  wav[1, 1, (501 + 5)*441]
+
+The STFT (n_fft 2048, hop 441), the mel projection and the ``10**clip(x, max=5)`` log
+inverse all run in numpy here, so nothing pulls torch at inference.
+
+Being generative, it *resynthesises* speech rather than filtering it. Treat the result as
+enhanced-real: good to listen to and reasonable as an acoustic-model target, but the detail
+it restores is invented, not recovered.
+
+Against upstream
+----------------
+The vocoder output is about 1000 samples late against the input, measured on one speech
+clip. This adapter drops the first 1024 samples, half of the STFT window. A vocoder made
+for frames without centring would have this delay, but the upstream code does not confirm
+that cause. Upstream drops half of the excess length, 882 to 1323 samples by the clip
+length, so its output starts at a different place for different lengths. A fixed cut does
+not. As upstream does, the adapter floors the STFT magnitude at 1e-4. A clip shorter than
+the window is padded with zeros, which upstream does not do.
+
+Fixed window
+------------
+The analysis graph is length-specialised, so it takes a fixed **5 s (501-frame)** window and
+this adapter slides it with a crossfaded overlap. Upstream's own ``restore_inmem`` segments
+long audio too.
+
+ONNX artifact: ``OpenVoiceOS-Model-Exports/voicefixer`` (MIT).
+
+Reference
+---------
+- https://github.com/haoheliu/voicefixer  (MIT)
+"""
+from __future__ import annotations
+
+from typing import List, Optional
+
+import numpy as np
+
+from audiosronnx._kaiser import kaiser_resample
+from audiosronnx._stft import istft, stft
+from audiosronnx._windows import crossfade_windows
+from audiosronnx.base import Denoiser, EngineEntry, register_engine
+from audiosronnx.session import ModelFiles
+
+_HF_REPO = "OpenVoiceOS-Model-Exports/voicefixer"
+_HF_REVISION: Optional[str] = "aa259fa578b9d5f4c76fda3cd967f73542b0e15b"
+_ANALYSIS = "analysis.onnx"
+_VOCODER = "vocoder.onnx"
+_MEL_FILTERS = "mel_filters.npy"
+
+_SR = 44100
+_N_FFT = 2048
+_HOP = 441
+_N_MELS = 128
+_FRAMES = 501                 # the window the analysis graph was traced at
+_OVERLAP_FRAMES = 100         # crossfade between windows
+_WINDOW_SAMPLES = _FRAMES * _HOP
+_LOG_CLIP = 5.0               # upstream clips the log-mel before 10**x
+_MIN_MAGNITUDE = 1e-4         # upstream floors the STFT power at 1e-8
+_DELAY = _N_FFT // 2          # samples by which the vocoder is late
+
+
+class VoiceFixerAdapter(Denoiser):
+    """VoiceFixer 44.1 kHz general restoration, run over a fixed 5 s window.
+
+    Parameters
+    ----------
+    providers:
+        onnxruntime execution providers (default CPU).
+    cache_dir:
+        Override the model download cache directory.
+    """
+
+    input_sample_rate = _SR
+
+    def __init__(
+        self,
+        *,
+        providers: Optional[List[str]] = None,
+        cache_dir: Optional[str] = None,
+        revision: Optional[str] = None,
+        num_threads: Optional[int] = None,
+        analysis_path: Optional[str] = None,
+        vocoder_path: Optional[str] = None,
+        mel_filters_path: Optional[str] = None,
+        **cfg,
+    ):
+        super().__init__(**cfg)
+        self._files = ModelFiles(
+            _HF_REPO, revision if revision is not None else _HF_REVISION,
+            providers, cache_dir, num_threads)
+        self._analysis_path = analysis_path
+        self._vocoder_path = vocoder_path
+        self._mel_filters_path = mel_filters_path
+        self._analysis = None
+        self._vocoder = None
+        self._mel_fb: Optional[np.ndarray] = None
+
+    def _ensure_models(self) -> None:
+        with self._files.lock:
+            if self._analysis is None:
+                self._analysis, self._vocoder, self._mel_fb = (
+                    self._files.session(_ANALYSIS, self._analysis_path),
+                    self._files.session(_VOCODER, self._vocoder_path),
+                    np.load(self._files.path(_MEL_FILTERS, self._mel_filters_path)))
+
+    def _log_mel(self, wave: np.ndarray) -> np.ndarray:
+        """Magnitude STFT projected onto the htk mel filterbank -> ``[1, 1, T, 128]``."""
+        spec = stft(np.asarray(wave, dtype=np.float64), n_fft=_N_FFT, hop_size=_HOP,
+                    win_size=_N_FFT, center=True)                     # [F, T]
+        mag = np.maximum(np.abs(spec), _MIN_MAGNITUDE).T              # [T, F]
+        return (mag @ self._mel_fb)[None, None]                       # [1, 1, T, mels]
+
+    def _restore_window(self, wave: np.ndarray) -> np.ndarray:
+        """Run one fixed-length window through analysis + vocoder."""
+        padded = wave
+        if padded.size < _WINDOW_SAMPLES:
+            padded = np.pad(padded, (0, _WINDOW_SAMPLES - padded.size))
+
+        mel_orig = self._log_mel(padded).astype(np.float32)
+        if mel_orig.shape[2] != _FRAMES:                              # trim STFT edge frame
+            mel_orig = mel_orig[:, :, :_FRAMES]
+        predicted = self._analysis.run(None, {"mel_orig": mel_orig})[0]
+        # upstream's from_log: 10 ** clip(x, max=5)
+        decompressed = np.power(10.0, np.clip(predicted, None, _LOG_CLIP)).astype(np.float32)
+        out = self._vocoder.run(None, {"mel": decompressed})[0].reshape(-1)
+        return out[_DELAY:_DELAY + wave.size]
+
+    def _denoise_array(self, audio: np.ndarray, sample_rate: int) -> np.ndarray:
+        self._ensure_models()
+        x = np.asarray(audio, dtype=np.float32).reshape(-1)
+        if sample_rate != _SR:
+            x = np.asarray(kaiser_resample(x, sample_rate, _SR), dtype=np.float32)
+        n_out = x.size
+        if n_out == 0:
+            return np.zeros(0, dtype=np.float32)
+        if not np.isfinite(x).all():
+            return np.zeros(n_out, dtype=np.float32)
+
+        if n_out <= _WINDOW_SAMPLES:
+            out = self._restore_window(x)
+            result = np.zeros(n_out, dtype=np.float32)
+            result[:min(n_out, out.size)] = out[:n_out]
+            return result
+
+        acc = np.zeros(n_out, dtype=np.float64)
+        weight = np.zeros(n_out, dtype=np.float64)
+        # the vocoder has no input phase: each window must start on the mel frame grid
+        n_grid = n_out + -n_out % _HOP
+        for start, envelope in crossfade_windows(n_grid, _WINDOW_SAMPLES, _OVERLAP_FRAMES * _HOP):
+            chunk = x[start:start + _WINDOW_SAMPLES]
+            restored = self._restore_window(chunk)[:chunk.size]
+            envelope = envelope[:restored.size]
+            acc[start:start + restored.size] += restored * envelope
+            weight[start:start + restored.size] += envelope
+
+        return np.ascontiguousarray(
+            acc / np.where(weight > 1e-8, weight, 1.0), dtype=np.float32)
+
+
+register_engine(EngineEntry(
+    alias="voicefixer",
+    adapter_class=VoiceFixerAdapter,
+    description=(
+        "VoiceFixer (Liu et al.): general 44.1 kHz speech restoration — noise, reverb, "
+        "clipping and bandwidth loss together, rather than any one of them. ResUNet mel "
+        "predictor plus a TFGAN vocoder, over a fixed 5 s window. Generative, so the "
+        "detail it restores is invented. ONNX from OpenVoiceOS-Model-Exports/voicefixer. "
+        "(MIT)"
+    ),
+    input_sample_rate=_SR,
+    output_sample_rate=_SR,
+    license="MIT",
+    extras="",
+    kind="enhance",
+))

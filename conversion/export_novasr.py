@@ -1,6 +1,6 @@
 """Export NovaSR to ONNX (maintainer tool).
 
-NovaSR (``YatharthS/NovaSR``, Apache-2.0) is a ~52 KB conv1d/BigVGAN-snake generator
+NovaSR (``YatharthS/NovaSR``, Apache-2.0) is a ~229 KB conv1d/BigVGAN-snake generator
 that upsamples 16 kHz speech to 48 kHz. It is a single time-domain graph — no STFT, no
 external DSP — so the whole model exports to one ONNX file with a dynamic time axis.
 
@@ -64,6 +64,7 @@ def export(output_dir: Path):
     mb = path.stat().st_size / 1e6
     print(f"novasr.onnx  {mb:.3f} MB  in {dummy.shape} -> out {out.shape}")
     print(f"parity max abs error = {err:.2e}  {'PASS' if err < 1e-3 else 'FAIL'}")
+    assert err < 1e-3, "the graph does not match torch"
     return err
 
 
