@@ -82,13 +82,18 @@ runs in numpy/scipy.
 sr = load_sr("lavasr", denoise=True, cutoff_hz=6000)
 ```
 
-- `denoise` (bool): run the UL-UNAS denoiser before extension.
-  The denoiser needs audio before the speech that it keeps. On a clip shorter than 1 s it
-  can remove most of the speech. Give it 1 s or more, or set `denoise=False` for a short
-  clip. It can also mute speech that was upsampled before the call: see
+- `denoise` (bool): run the UL-UNAS denoiser before extension. The denoiser runs once over
+  the whole clip, as upstream does. It needs the model revision that the package pins, or a
+  later one: an older `revision` fails.
+  On a short clip it can remove most of the speech: one cut of 1.5 s lost 13 dB. Give it 2 s
+  or more, with some audio before the speech, or set `denoise=False`.
+  It can also mute speech that was upsampled before the call: see
   [Denoise on audio with an empty upper band](#denoise-on-audio-with-an-empty-upper-band).
 - `cutoff_hz` (int): crossover for the spectral merge. By default the engine measures it on
   each clip. See [Operating envelope](#operating-envelope-of-lavasr-and-novasr).
+
+The memory of the engine grows with the length of the clip. A clip of 10 minutes takes about
+5.6 GB, with or without the denoiser. Cut a longer recording into parts.
 
 ## novasr
 
