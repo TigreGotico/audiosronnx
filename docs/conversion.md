@@ -66,6 +66,11 @@ of memory:
 python conversion/check_inworld.py test/resources/speech16k.wav recording_longer_than_8s.wav
 ```
 
+`conversion/export_frcrn.py` makes the `frcrn` graph from the `alibabasglab/FRCRN_SE_16K`
+checkpoint at a pinned revision. `conversion/_engine_gate.py` compares the graph with the upstream torch module on inputs
+shorter and longer than the traced length, and compares the engine output with torch and with
+the pinned graph. The limit is the one above.
+
 The `Export ONNX` workflow (`.github/workflows/export.yml`) runs `export_metadenoiser.py --models master64` or `export_mossformer2ss.py` on a CPU runner. It installs torch 2.9.1 and the upstream package in the job only, and attaches the graph as an artifact. It uploads nothing to the Hub.
 
 Each script fails the job when a graph does not match torch. The gate is the maximum error relative to the peak of the torch output (at most 1e-3) and the SI-SDR of the ONNX output against torch (at least 70 dB). The fp32 noise floor, measured as torch fp32 against torch fp64 on the same inputs, is 84 dB or more; the GroupNorm defect below measures 48 to 62 dB.
