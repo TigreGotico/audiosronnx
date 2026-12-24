@@ -133,6 +133,10 @@ ENGINE_REGISTRY         # dict of alias -> EngineEntry
   `ValueError`.
 - **Models download on first use** to `~/.local/share/audiosronnx` (or `$XDG_DATA_HOME`),
   pinned by revision.
+- **A repo folder in that cache can be a symlink** to another place, for example on another
+  disk. `huggingface_hub` 1.32.0 and later keeps files in a shared store, `hf/blobs`, and can
+  then leave a link that does not resolve. The package puts a copy of the file that you load
+  in its place, so that file takes disk space twice.
 - **Sessions are created lazily**, on the first call rather than at construction.
 
 ---
