@@ -61,6 +61,8 @@ on SIGMOS and filtering engines on LSD.
 
 _**Provisional — full run pending.** Smoke subset only._ Scored with `speechonnxmetrics`; dataset `sanchit-gandhi/vctk`, rev `73ef4ee7d4`, 8000 Hz input, seed 1234, 4 files, 2026-11-26.
 
+**Old result:** a smoke run of 4 files with an older harness. The metrics version is not recorded, and the SigMOS values are not comparable with current scores.
+
 | Engine | SIGMOS | LSD↓ | mel-L1↓ | Spk-sim | RTF | Size | License |
 |---|---|---|---|---|---|---|---|
 | **hifiganbwe** — SOTA (measured) | 2.849 | 9.731 | 0.456 | — | 3.137× | 4.2 MB | MIT |
