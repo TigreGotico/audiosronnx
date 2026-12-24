@@ -58,6 +58,14 @@ def test_vocos_istft_magnitude_is_clamped():
     assert np.isfinite(_vocos_istft(spec)).all()
 
 
+@pytest.mark.xfail(strict=True, reason="the registry states the licence of the code")
+def test_engine_states_the_licence_of_the_weights():
+    """The publisher's model card declares ``license: apache-2.0``; the code is MIT."""
+    from audiosronnx import get_engine
+
+    assert get_engine("unipase").license == "Apache-2.0"
+
+
 def test_registered_as_enhance_not_denoise():
     """It removes noise and reverberation at once, so it is an enhance engine."""
     from audiosronnx import get_engine
