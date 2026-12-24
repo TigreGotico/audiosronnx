@@ -66,7 +66,8 @@ def _check(label: str, ref, got) -> bool:
     except Exception as exc:  # noqa: BLE001 - reported as a failed case
         print(f"  {label}: ERROR {str(exc).splitlines()[0][:200]} FAIL")
         return False
-    ok = passes(m, REL_PEAK, MIN_SI_SDR_DB)
+    finite = np.isfinite(ref).all() and np.isfinite(value).all()
+    ok = finite and passes(m, REL_PEAK, MIN_SI_SDR_DB)
     print(f"  {label}: {describe(m)} {'PASS' if ok else 'FAIL'}")
     return ok
 
