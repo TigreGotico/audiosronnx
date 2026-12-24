@@ -50,7 +50,6 @@ def test_unknown_model_rejected():
         VoiceIsolatorAdapter(model="gpu")
 
 
-@pytest.mark.xfail(strict=True, reason="the registry does not state the publisher's licence")
 def test_engine_states_its_license():
     """The publisher's model cards declare ``license: apache-2.0``."""
     from audiosronnx import get_engine
